@@ -158,6 +158,8 @@ final class FeatureHub: ObservableObject {
                     toast = "Workout saved to Apple Health"
                 }
             }
+        case "iconReq":
+            AppIconService.shared.handleRequest(b) { [weak self] reply in self?.post("appIcon", reply) }
         case "reminderDone":
             if let id = b["id"] as? String { completeReminder(id) }
         case "camView":
@@ -916,13 +918,16 @@ struct NotificationFiltersView: View {
                     Text("Apps appear here after they send a notification to the watch.").foregroundStyle(.secondary)
                 }
                 ForEach(hub.notifApps) { app in
-                    Toggle(app.name, isOn: Binding(get: { !app.muted }, set: { hub.setMuted(app.id, !$0) }))
+                    Toggle(isOn: Binding(get: { !app.muted }, set: { hub.setMuted(app.id, !$0) })) {
+                        HStack(spacing: 10) { AppIconView(app: app.id); Text(app.name) }
+                    }
                 }
             } header: { Text("Apps") }
         }
         .auroraScreen()
         .navigationTitle("Notifications")
         .onAppear { hub.requestNotifApps() }
+        .onChange(of: hub.notifApps) { _, apps in AppIconService.shared.prefetch(apps.map(\.id)) }
     }
 }
 

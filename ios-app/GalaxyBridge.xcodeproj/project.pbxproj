@@ -33,6 +33,7 @@
 		D10000000000000000000004 /* WatchSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000003 /* WatchSnapshot.swift */; };
 		D10000000000000000000005 /* GalaxyBridgeWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000004 /* GalaxyBridgeWidget.swift */; };
 		D10000000000000000000006 /* GalaxyBridgeWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D20000000000000000000007 /* GalaxyBridgeWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E01000000000000000000100 /* AppIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000001 /* AppIcons.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -89,6 +90,7 @@
 		D20000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		D20000000000000000000006 /* GalaxyBridgeWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GalaxyBridgeWidget.entitlements; sourceTree = "<group>"; };
 		D20000000000000000000007 /* GalaxyBridgeWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GalaxyBridgeWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E02000000000000000000001 /* AppIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIcons.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -140,6 +142,7 @@
 		A40000000000000000000002 /* GalaxyBridge */ = {
 			isa = PBXGroup;
 			children = (
+				E02000000000000000000001 /* AppIcons.swift */,
 				A20000000000000000000001 /* GalaxyBridgeApp.swift */,
 				A20000000000000000000002 /* WatchLink.swift */,
 				A20000000000000000000003 /* HealthSync.swift */,
@@ -266,6 +269,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E01000000000000000000100 /* AppIcons.swift in Sources */,
 				A10000000000000000000001 /* GalaxyBridgeApp.swift in Sources */,
 				A10000000000000000000002 /* WatchLink.swift in Sources */,
 				A10000000000000000000003 /* HealthSync.swift in Sources */,

@@ -35,6 +35,8 @@ object Features {
         "musicPush", "musicList", "musicDelete", "faceSchedule", "getFaceSchedule",
         "qrPass", "qrPassDelete", "qrPassList", "homeScenes", "homeSceneResult",
         "toolsConfig", "translateResult", "checklist", "getTileState",
+        // Galaxios parity: app icons, rest timer.
+        "appIcon", "restTimer",
     )
 
     private val PACKAGE = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
@@ -83,6 +85,8 @@ object Features {
                     CallsSafety.handle(s, type, j)
                 "hdConfig", "hdGetState", "hdMeasureHrv" -> HealthDepth.handle(s, type, j)
                 in WaveD.FROM_PHONE -> WaveD.handle(s, type, j)
+                "appIcon" -> AppIcons.receive(s, j)
+                "restTimer" -> RestTimer.fromPhone(s, j)
             }
         }.onFailure { Log.w(TAG, "feature $type failed", it) }
     }
