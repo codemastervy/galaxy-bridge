@@ -95,9 +95,11 @@ final class FeatureHub: ObservableObject {
 
     init() {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { Task { @MainActor in await self?.sendReminders() } }
+            MainActor.assumeIsolated { self?.remindersChanged() }
         }
     }
+
+    private func remindersChanged() { Task { await sendReminders() } }
 
     private func post(_ type: String, _ body: [String: Any] = [:]) {
         guard let m = GBFeature.message(type, body) else { return }
