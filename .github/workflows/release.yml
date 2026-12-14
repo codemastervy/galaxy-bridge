@@ -1,0 +1,59 @@
+name: Release
+
+# When a release is published: checks its watch APK against SHA256SUMS.txt, then writes the
+# SideStore source (apps.json) for its iPhone IPA, attaches it to the release (so
+# .../releases/latest/download/apps.json always points at the newest) and updates the copy in
+# the repo root.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  sidestore-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Write apps.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          NOTES: ${{ github.event.release.body }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          ipa=$(gh release view "$TAG" --json assets -q '.assets[] | select(.name | endswith(".ipa")) | .name' | head -1)
+          if [ -z "$ipa" ]; then echo "No IPA in $TAG; skipping the SideStore source."; exit 0; fi
+          size=$(gh release view "$TAG" --json assets -q ".assets[] | select(.name == \"$ipa\") | .size")
+          date=$(gh release view "$TAG" --json publishedAt -q '.publishedAt' | cut -c1-10)
+          python3 -I scripts/make_apps_json.py --version "$version" --date "$date" --size "$size" \
+            --url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ipa}" \
+            --notes "$NOTES" --out apps.json
+          gh release upload "$TAG" apps.json --clobber
+      - name: Check the watch APK checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rel && cd /tmp/rel
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'WearOSBridge-*.apk' -p SHA256SUMS.txt || true
+          if [ -f SHA256SUMS.txt ] && ls WearOSBridge-*.apk >/dev/null 2>&1; then
+            grep -E ' \*?WearOSBridge-[0-9.]+\.apk$' SHA256SUMS.txt | sha256sum -c -
+          else
+            echo "::warning::Release has no watch APK or SHA256SUMS.txt; watch self-update needs both."
+          fi
+      - name: Update apps.json in the repo
+        run: |
+          set -euo pipefail
+          [ -f apps.json ] || exit 0
+          if git diff --quiet -- apps.json; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps.json
+          git commit -m "Update SideStore source for ${{ github.event.release.tag_name }}"
+          git push origin HEAD:main

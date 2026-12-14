@@ -95,9 +95,11 @@ final class FeatureHub: ObservableObject {
 
     init() {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { Task { await self?.sendReminders() } }
+            MainActor.assumeIsolated { self?.remindersChanged() }
         }
     }
+
+    private func remindersChanged() { Task { await sendReminders() } }
 
     private func post(_ type: String, _ body: [String: Any] = [:]) {
         guard let m = GBFeature.message(type, body) else { return }
@@ -158,6 +160,8 @@ final class FeatureHub: ObservableObject {
                     toast = "Workout saved to Apple Health"
                 }
             }
+        case "iconReq":
+            AppIconService.shared.handleRequest(b) { [weak self] reply in self?.post("appIcon", reply) }
         case "reminderDone":
             if let id = b["id"] as? String { completeReminder(id) }
         case "camView":
@@ -916,13 +920,16 @@ struct NotificationFiltersView: View {
                     Text("Apps appear here after they send a notification to the watch.").foregroundStyle(.secondary)
                 }
                 ForEach(hub.notifApps) { app in
-                    Toggle(app.name, isOn: Binding(get: { !app.muted }, set: { hub.setMuted(app.id, !$0) }))
+                    Toggle(isOn: Binding(get: { !app.muted }, set: { hub.setMuted(app.id, !$0) })) {
+                        HStack(spacing: 10) { AppIconView(app: app.id); Text(app.name) }
+                    }
                 }
             } header: { Text("Apps") }
         }
         .auroraScreen()
         .navigationTitle("Notifications")
         .onAppear { hub.requestNotifApps() }
+        .onChange(of: hub.notifApps) { _, apps in AppIconService.shared.prefetch(apps.map(\.id)) }
     }
 }
 
@@ -1106,22 +1113,6 @@ struct RecordingsView: View {
         .refreshable { hub.requestRecordings() }
         .onAppear { hub.requestRecordings() }
         .toast($hub.toast)
-    }
-}
-
-struct WorkoutsInfoView: View {
-    @EnvironmentObject var health: HealthSync
-    var body: some View {
-        Form {
-            Section {
-                Label("On the watch, open Wear OS Bridge → Workout and pick Run, Walk, Cycle, Hike or Workout.", systemImage: "1.circle")
-                Label("Tap End when you finish. The workout and its GPS route go to Apple Health the next time the watch connects.", systemImage: "2.circle")
-            }
-            if let last = health.lastWorkout { Section("Last saved") { Text(last) } }
-            Section { Button("Allow workouts in Apple Health") { Task { await health.requestAccess() } } }
-        }
-        .auroraScreen()
-        .navigationTitle("Workouts")
     }
 }
 

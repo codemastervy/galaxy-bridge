@@ -64,6 +64,30 @@ final class WatchLink: NSObject, ObservableObject {
     private var assembler = GBLinkAssembler()
     private var pendingWrites: [Data] = []
 
+    /// The app's one link. Siri, Shortcuts, the Focus filter and Control Centre use it too, and may
+    /// start the app in the background to do so.
+    static let shared = WatchLink()
+
+    /// Settings to apply once the watch connects (e.g. a Focus changed while it was out of reach).
+    private var pendingOnConnect: [GBMessage] = []
+
+    /// Sends now if connected; otherwise waits up to `timeout` for the link, and if it still isn't
+    /// up, keeps the message to send on the next connection. Returns whether it was sent now.
+    @discardableResult
+    func sendWhenConnected(_ message: GBMessage, timeout: TimeInterval = 8) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while status != .connected, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        if status == .connected {
+            send(message)
+            return true
+        }
+        pendingOnConnect.append(message)
+        if pendingOnConnect.count > 10 { pendingOnConnect.removeFirst(pendingOnConnect.count - 10) }
+        return false
+    }
+
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main,
@@ -172,17 +196,26 @@ final class WatchLink: NSObject, ObservableObject {
         }
     }
 
-    private var warnedLowBattery = false
+    private var batteryAlerts = BatteryAlerts()
+    /// Tell the user once per charge when the watch is full (off by default would hide it; most want it).
+    @Published var alertWhenFull = UserDefaults.standard.object(forKey: "alertWhenFull") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(alertWhenFull, forKey: "alertWhenFull") }
+    }
 
-    /// Posts one local notification when the watch drops to 15%, like a native companion app.
+    /// One notification when the watch drops to 15%, and one when it's fully charged.
     private func updateBattery(_ pct: Int) {
         watchBattery = pct
-        if pct > 20 { warnedLowBattery = false }
-        guard pct <= 15, !warnedLowBattery, watchStatus?.charging != true else { return }
-        warnedLowBattery = true
+        guard let alert = batteryAlerts.update(percent: pct, charging: watchStatus?.charging) else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Watch battery low"
-        content.body = "Your Galaxy Watch is at \(pct)%."
+        switch alert {
+        case let .low(p):
+            content.title = "Watch battery low"
+            content.body = "Your Galaxy Watch is at \(p)%."
+        case .full:
+            guard alertWhenFull else { return }
+            content.title = "Watch charged"
+            content.body = "Your Galaxy Watch is at 100%. You can take it off the charger."
+        }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "watchBattery", content: content, trigger: nil))
     }
 
@@ -239,6 +272,9 @@ final class WatchLink: NSObject, ObservableObject {
             }
             send(.hello(protocolVersion: GBLink.protocolVersion, appVersion: AppInfo.version))
             send(.getStatus)
+            let queued = pendingOnConnect
+            pendingOnConnect = []
+            queued.forEach(send)
         case let .samples(batchId, items):
             Task {
                 // Ack only after HealthKit has stored the batch, so the watch keeps it otherwise.
@@ -252,6 +288,7 @@ final class WatchLink: NSObject, ObservableObject {
             updateBattery(percent)
         case let .status(s):
             watchStatus = s
+            if let u = s.settings[WatchSetting.units.rawValue], let unit = DistanceUnit(rawValue: u) { DistanceUnit.current = unit }
             updateBattery(s.pct)
             watchAppVersion = s.app
         case let .find(on):

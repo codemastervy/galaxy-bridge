@@ -31,6 +31,8 @@ From [Releases](../../releases):
 - **`WearOSBridge-<version>.apk`**: the watch app. Install it with `adb install` (see below).
 - **`WearOSBridge-<version>-unsigned.ipa`**: the iPhone app, unsigned. Sideload it with your own
   Apple ID using a tool such as Sideloadly or AltStore, or build it from source in Xcode.
+  With **SideStore** or AltStore, add this source to get updates in the app:
+  `https://github.com/codemastervy/galaxy-bridge/releases/latest/download/apps.json`
 
 | | |
 |---|---|
@@ -46,12 +48,23 @@ Tested on a Galaxy Watch4 Classic (SM-R890, Wear OS 5 / One UI Watch 6) with an 
 - iPhone notifications on the watch, with their actions; clearing on one device clears on the other
 - Per-app and per-type notification filters, set from the iPhone
 - Incoming calls: answer or decline on the watch, and talk through the watch speaker and mic
+- Real app icons and names on iPhone notifications (looked up once on the App Store, then cached
+  on the watch; no icons are bundled)
+- iPhone / Android switch: one tap quiets the iPhone (no notifications, calls or music) so the
+  watch can be used with an Android phone; switching back is instant, no re-pairing
 - Make calls from the watch's Phone app through the iPhone; iPhone contacts copied to the watch
 
 **Health and fitness → Apple Health**
 - Heart rate, steps, active energy, distance and floors, recorded in the background
 - Workouts (run, walk, cycle, hike, other) with GPS route and heart rate, saved as Apple Health workouts
 - Readings are queued on the watch and deleted only after Apple Health confirms it stored them
+- Workout library on the iPhone: route map coloured by pace, pace and heart-rate charts, splits per
+  km or mile, heart-rate zones, laps and personal records (fastest 1 km, 5 km, 10 km; longest)
+- Export a workout as GPX, or everything as a zip of GPX files plus workouts.csv and health.csv
+- 30-day health archive and 7/30-day trends (steps, resting heart rate, sleep) kept in the app,
+  so they work with Apple Health off
+- Gym rest timer (screen and tile) with a strong buzz that fires on time with the screen off
+- Kilometres or miles, set once in the iPhone app and used on both devices
 
 **Watch faces**
 - Face gallery: 1,697 free faces in 45 styles: analog, digital, typographic, retro (Nixie, LCD,
@@ -65,13 +78,19 @@ Tested on a Galaxy Watch4 Classic (SM-R890, Wear OS 5 / One UI Watch 6) with an 
 
 **Apps, tiles and complications**
 - See watch apps with their size, open them or uninstall them
-- Tiles: calendar, reminders, weather, iPhone battery, now playing
+- Tiles: calendar, reminders, weather, iPhone battery (with the iPhone/Android switch), now
+  playing, rest timer
 - Complications: iPhone battery, weather, next event
 
 **iPhone on the watch**
 - Music controls with volume (also in the watch's own media controls)
 - Camera remote with a live preview, flip and timer, or as a shutter for the stock Camera app
 - Find my iPhone and find my watch
+- Siri and Shortcuts: Find My Watch, Watch Battery, Today's Steps, Start Rest Timer; a Control
+  Centre button for Find My Watch (iOS 18)
+- Focus filter: Settings → Focus → Add Filter → Wear OS Bridge turns watch Do Not Disturb on and
+  off with a Focus
+- iPhone widgets: watch status, steps with goal progress, this week's training
 - Reminders, alarms and timers sent to the watch's Clock app
 - Photos sent to the watch's Gallery; voice recordings copied from the watch
 
@@ -80,7 +99,16 @@ Tested on a Galaxy Watch4 Classic (SM-R890, Wear OS 5 / One UI Watch 6) with an 
   Do Not Disturb
 - Always-on display, raise to wake, tap to wake, bezel wake, touch sensitivity, theatre mode,
   battery saver, water lock, bedtime mode
-- Watch info: model, software, battery, storage; low watch battery alert
+- Watch info: model, software, battery, storage; low battery and fully charged alerts
+- The watch shows the iPhone's battery even when the iPhone app is closed (from the iPhone's
+  Battery Service; charging is inferred from the level rising)
+
+**Updates and reliability**
+- Watch app updates itself from GitHub Releases: Settings → Software update (over the watch's
+  Wi-Fi; the APK is checked against the release's SHA256SUMS.txt and its signing key)
+- Reconnects quickly with backoff for a few minutes, then waits with a low-power background
+  connect that never gives up; the link runs at balanced priority and speeds up only for camera
+  preview and transfers; workouts batch heart rate and warm up GPS while you pick one
 
 ## Requirements and limits
 
@@ -101,13 +129,15 @@ Tested on a Galaxy Watch4 Classic (SM-R890, Wear OS 5 / One UI Watch 6) with an 
 
 ## Installing on the watch
 
-Turn on **Developer options → Wireless debugging** on the watch, connect with `adb`, then:
+Turn on **Developer options → Wireless debugging** on the watch, connect with `adb`, then run the
+install script. It installs the APK, grants every permission below in one go, and prints anything
+the watch refused:
 
 ```sh
-adb install WearOSBridge-1.1.0.apk
+scripts/install-watch.sh WearOSBridge-1.2.0.apk
 ```
 
-Some features need one-time permissions that only `adb` can grant (they're optional; each feature
+Or by hand: `adb install WearOSBridge-1.2.0.apk`. Some features need one-time permissions that only `adb` can grant (they're optional; each feature
 says when it's missing one):
 
 ```sh
@@ -149,6 +179,13 @@ cd watch-app
 Release builds are signed when `tools/signing/keystore.properties` exists (kept out of git);
 otherwise `assembleRelease` produces an unsigned APK.
 
+**Every release must be signed with the same key.** The watch's self-update refuses an APK signed
+with a different key than the installed app (Android would refuse to install it anyway). A watch
+running a debug build can't self-update to a release build; reinstall it once with adb. Attach
+`WearOSBridge-<version>.apk`, the IPA and `SHA256SUMS.txt` to each release; the Release workflow
+then checks the APK checksum and publishes `apps.json` (the SideStore source, made by
+`scripts/make_apps_json.py`).
+
 ### iPhone app
 Requires Xcode 16+ (iOS 17 or later on the phone). Open `ios-app/GalaxyBridge.xcodeproj`, choose
 your own signing team, and run on a device. With a free Apple ID the app has to be reinstalled
@@ -167,7 +204,9 @@ cd watch-app && ./gradlew testDebugUnitTest
 - Every message from the other device is strictly validated (types, sizes, ranges, timestamps) before
   use; malformed input is dropped.
 - The iPhone app only **writes** to Apple Health; it never reads your existing health data.
-- No accounts, analytics or servers. Network use: the optional weather lookup (location rounded to
+- No accounts, analytics or servers. Network use: app-icon lookups by bundle ID on the iTunes
+  Lookup API (from the iPhone), the watch's update check against GitHub Releases (only when you
+  tap it), the optional weather lookup (location rounded to
   about 1 km, sent to [Open-Meteo](https://open-meteo.com)) and Google Play pages you open yourself,
   which are browsed without signing in and keep no cookies.
 - Calendar events, contacts and photos go only to your watch.

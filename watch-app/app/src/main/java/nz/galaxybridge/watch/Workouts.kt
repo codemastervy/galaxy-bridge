@@ -6,12 +6,14 @@ import android.util.Log
 import androidx.health.services.client.ExerciseUpdateCallback
 import androidx.health.services.client.HealthServices
 import androidx.health.services.client.data.Availability
+import androidx.health.services.client.data.BatchingMode
 import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.ExerciseConfig
 import androidx.health.services.client.data.ExerciseLapSummary
 import androidx.health.services.client.data.ExerciseState
 import androidx.health.services.client.data.ExerciseType
 import androidx.health.services.client.data.ExerciseUpdate
+import androidx.health.services.client.data.WarmUpConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.guava.await
 import org.json.JSONArray
@@ -62,6 +64,19 @@ object Workouts {
 
     private fun dir(c: Context) = File(c.filesDir, "workouts").apply { mkdirs() }
 
+    /**
+     * Starts GPS and the heart-rate sensor while the user is still picking a workout, so the route
+     * starts with a fix. Health Services stops the warm-up by itself if no workout starts.
+     */
+    suspend fun warmUp(c: Context) {
+        if (live.value != null) return
+        if (c.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        runCatching {
+            HealthServices.getClient(c).exerciseClient.prepareExerciseAsync(
+                WarmUpConfig(ExerciseType.RUNNING, setOf(DataType.HEART_RATE_BPM, DataType.LOCATION))).await()
+        }.onFailure { Log.i(TAG, "warm-up unavailable: ${it.message}") }
+    }
+
     suspend fun start(c: Context, kind: Kind): String? {
         val client = HealthServices.getClient(c).exerciseClient
         val caps = runCatching { client.getCapabilitiesAsync().await() }.getOrElse { return "Health Services unavailable" }
@@ -76,6 +91,12 @@ object Workouts {
             .setDataTypes(if (gps) types else types - DataType.LOCATION)
             .setIsAutoPauseAndResumeEnabled(autoPause)
             .setIsGpsEnabled(gps)
+            // Batch heart rate every 5 s instead of every second where the watch supports it:
+            // the screen and the saved trace barely change, the sensor hub wakes far less.
+            .apply {
+                if (BatchingMode.HEART_RATE_5_SECONDS in caps.supportedBatchingModeOverrides)
+                    setBatchingModeOverrides(setOf(BatchingMode.HEART_RATE_5_SECONDS))
+            }
             .build()
         hrPoints.clear(); route.clear(); hrMax = 0.0
         laps.value = emptyList(); pauses.clear(); pauseStart = 0L; checkpoint = null

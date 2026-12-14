@@ -217,6 +217,10 @@ public enum WatchSetting: String, CaseIterable {
     case batterySaver = "saver"
     case waterLock = "waterLock"
     case bedtimeMode = "bedtime"
+    /// 0 iPhone, 1 Android: on Android the watch ignores the iPhone's notifications, calls and music.
+    case phoneMode = "phone"
+    /// 0 kilometres, 1 miles. See `DistanceUnit`.
+    case units = "units"
 
     public var range: ClosedRange<Int> {
         switch self {
@@ -398,7 +402,7 @@ public enum GBMessage: Equatable {
             guard let model = e.model, let os = e.os, let app = e.app, let pct = e.pct,
                   let settings = e.settings, let perms = e.perms else { throw Invalid.missingField("status") }
             guard (0...100).contains(pct), model.count <= 32, os.count <= 32, app.count <= 32,
-                  settings.count <= 32 else { throw Invalid.outOfRange("status") }
+                  settings.count <= 64 else { throw Invalid.outOfRange("status") }
             // Keep only known keys with in-range values.
             var known: [String: Int] = [:]
             for (k, v) in settings {
@@ -479,6 +483,8 @@ public enum GBFeature {
         // Wave D (media, customisation, productivity)
         "musicAck", "musicLib", "faceScheduleState", "qrPasses", "homeScene", "translate",
         "checklistTick", "reminderAdd", "tileState", "mediaSeek",
+        // Galaxios parity: the watch asks for an app's icon.
+        "iconReq",
     ]
     /// Phone → watch (must match Features.FROM_PHONE in the watch app).
     public static let toWatch: Set<String> = [
@@ -494,6 +500,8 @@ public enum GBFeature {
         "musicPush", "musicList", "musicDelete", "faceSchedule", "getFaceSchedule",
         "qrPass", "qrPassDelete", "qrPassList", "homeScenes", "homeSceneResult",
         "toolsConfig", "translateResult", "checklist", "getTileState",
+        // Galaxios parity: app icon reply, rest timer start/stop.
+        "appIcon", "restTimer",
     ]
 
     public static func message(_ type: String, _ body: [String: Any] = [:]) -> GBMessage? {

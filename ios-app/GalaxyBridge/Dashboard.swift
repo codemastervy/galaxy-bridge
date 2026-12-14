@@ -208,7 +208,7 @@ private struct TodayCard: View {
             VStack(alignment: .leading, spacing: 7) {
                 stat(summary.steps.formatted(.number.precision(.fractionLength(0))), "steps", Theme.steps)
                 stat(summary.energy.formatted(.number.precision(.fractionLength(0))), "kcal", Theme.energy)
-                stat((summary.distance / 1000).formatted(.number.precision(.fractionLength(2))), "km", Theme.distance)
+                stat(DistanceUnit.current.distance(summary.distance).formatted(.number.precision(.fractionLength(2))), DistanceUnit.current.label, Theme.distance)
                 HStack(spacing: 6) {
                     HeartBeat(bpm: summary.heartRate).font(.subheadline)
                     Text(summary.heartRate.map { "\(Int($0.rounded()))" } ?? "–").font(.headline.monospacedDigit()).foregroundStyle(.white)
@@ -303,7 +303,7 @@ private struct HealthView: View {
                     MetricTile(title: "Steps", symbol: "figure.walk", color: Theme.steps,
                                value: s.steps.formatted(.number.precision(.fractionLength(0))), unit: "of \(goal.goalSteps.formatted())")
                     MetricTile(title: "Distance", symbol: "location.north.line.fill", color: Theme.distance,
-                               value: (s.distance / 1000).formatted(.number.precision(.fractionLength(2))), unit: "km")
+                               value: DistanceUnit.current.distance(s.distance).formatted(.number.precision(.fractionLength(2))), unit: DistanceUnit.current.label)
                     MetricTile(title: "Heart rate", symbol: "heart.fill", color: Theme.heart,
                                value: s.heartRate.map { "\(Int($0.rounded()))" } ?? "–", unit: "bpm")
                     MetricTile(title: "Blood oxygen", symbol: "lungs.fill", color: Theme.accent2,
@@ -332,7 +332,8 @@ private struct HealthView: View {
                 SectionTitle(text: "Sensors & workouts")
                 FeatureTileGrid(items: [
                     FeatureTile(title: "Body sensors", sub: "SpO₂, ECG, body comp", symbol: "heart.text.square.fill", color: .red, dest: AnyView(BodySensorsView())),
-                    FeatureTile(title: "Workouts", sub: "Saved to Health", symbol: "figure.run", color: .green, dest: AnyView(WorkoutsInfoView())),
+                    FeatureTile(title: "Workouts", sub: "Routes, splits, records", symbol: "figure.run", color: .green, dest: AnyView(WorkoutLibraryView())),
+                    FeatureTile(title: "Trends", sub: "7 and 30 days", symbol: "chart.bar.fill", color: .teal, dest: AnyView(HealthTrendsView())),
                     FeatureTile(title: "Stress & HRV", sub: "Measure, estimate", symbol: "waveform.path.ecg", color: .purple, dest: AnyView(StressHrvView())),
                     FeatureTile(title: "Goals & reminders", sub: "Rings, move, water", symbol: "target", color: .orange, dest: AnyView(GoalsRemindersView())),
                     FeatureTile(title: "Water & caffeine", sub: "Log intake", symbol: "drop.fill", color: .cyan, dest: AnyView(IntakeView())),

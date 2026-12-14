@@ -9,7 +9,12 @@ import WidgetKit
 struct GalaxyBridgeWidgets: WidgetBundle {
     var body: some Widget {
         WatchStatusWidget()
+        StepsWidget()
+        TrainingWidget()
         WatchLiveActivity()
+        if #available(iOS 18.0, *) {
+            FindWatchControl()
+        }
     }
 }
 

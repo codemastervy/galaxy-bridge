@@ -109,6 +109,8 @@ final class HealthSync: ObservableObject {
         summary.add(batchId: batchId, items)
         summary.save()
         HealthDepthStore.shared.ingest(batchId: batchId, items)
+        // The app's own 30-day archive, so trends work without Apple Health.
+        HealthArchiveStore.shared.add(batchId: batchId, items)
         lastSync = Date()
 
         let device = HKDevice(name: "Galaxy Watch", manufacturer: "Samsung", model: nil,
@@ -246,6 +248,9 @@ extension HealthSync {
         guard let id = w["id"] as? String, UUID(uuidString: id) != nil,
               let start = (w["start"] as? NSNumber)?.int64Value, let end = (w["end"] as? NSNumber)?.int64Value,
               end > start, end - start < 24 * 3600 * 1000 else { return true } // malformed: drop it
+        // Keep the whole workout (route, heart rate, laps) for the workout library first, so it's
+        // there even if Apple Health is off or refuses the save.
+        WorkoutStore.shared.add(json: w)
         let kind = w["kind"] as? String ?? "other"
         let kcal = min(max((w["kcal"] as? NSNumber)?.doubleValue ?? 0, 0), 20_000)
         let dist = min(max((w["dist"] as? NSNumber)?.doubleValue ?? 0, 0), 500_000)

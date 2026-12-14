@@ -204,10 +204,21 @@ class LinkService : Service() {
         notifier = PhoneNotifier(this)
         apple = AppleClient(this,
             onNotification = { e, d, app -> if (Features.allowNotification(this, e, d, app)) notifier.post(e, d, app) },
-            onRemoved = notifier::remove)
+            onRemoved = notifier::remove,
+            onPhoneBattery = { pct ->
+                PhoneBattery.fromService(pct)?.let { m ->
+                    phoneBattery.value = m; PhoneInfo.save(this, m); Tiles.refresh(this)
+                }
+            })
         media = MediaBridge(this) { apple.media(it) }
-        AppleClient.nowPlaying.onEach { media.update(it); Tiles.refresh(this) }.launchIn(scope)
-        WatchSettings.changes.onEach { media.update(AppleClient.nowPlaying.value); sendStatus() }.launchIn(scope)
+        AppleClient.nowPlaying.onEach { media.update(nowPlayingShown()); Tiles.refresh(this) }.launchIn(scope)
+        WatchSettings.changes.onEach {
+            media.update(nowPlayingShown())
+            // Switched to an Android phone: clear what the iPhone put on the watch. The link stays up.
+            if (WatchSettings.androidMode(this)) notifier.clearAll()
+            Tiles.refresh(this)
+            sendStatus()
+        }.launchIn(scope)
         AppleClient.connected.onEach { sendStatus() }.launchIn(scope)
         trustedDevice()?.let { apple.connect(it) }
         registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
@@ -247,6 +258,10 @@ class LinkService : Service() {
         status.value = Status.STOPPED
         super.onDestroy()
     }
+
+    /** AMS now-playing, or nothing while the watch is switched to an Android phone. */
+    private fun nowPlayingShown() =
+        if (WatchSettings.androidMode(this)) Ams.NowPlaying() else AppleClient.nowPlaying.value
 
     private fun startInForeground() {
         val nm = getSystemService(NotificationManager::class.java)
@@ -371,10 +386,16 @@ class LinkService : Service() {
 
     /** Pushes the watch's own battery level to the phone whenever it changes (for the live card). */
     private var lastSentBattery = -1
+    private var lastCharging: Boolean? = null
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val pct = batteryPercent()
             battery.value = pct
+            // Plugging in or unplugging changes "charging", which the iPhone needs for its
+            // "watch is full" alert; battery messages only carry the level, so send a status.
+            val charging = getSystemService(BatteryManager::class.java).isCharging
+            if (lastCharging != null && lastCharging != charging && phone != null && subscribed) sendStatus()
+            lastCharging = charging
             if (pct in 0..100 && pct != lastSentBattery && phone != null && subscribed) {
                 lastSentBattery = pct
                 send(WatchMessages.battery(pct))
@@ -470,6 +491,7 @@ class LinkService : Service() {
                     if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_INSUFFICIENT_AUTHORIZATION, 0, null)
             }
             if (!ok) return
+            apple.noteTraffic(value.size)
             val message = try {
                 assembler.append(value)
             } catch (e: GBLink.FramingException) {
@@ -499,7 +521,7 @@ class LinkService : Service() {
                     scope.launch(Dispatchers.IO) { Health.flush(this@LinkService) }
                     sendStatus()
                 }
-                is PhoneMessage.PhoneBattery -> { phoneBattery.value = m; PhoneInfo.save(this@LinkService, m); Tiles.refresh(this@LinkService) }
+                is PhoneMessage.PhoneBattery -> { PhoneBattery.appReported(); phoneBattery.value = m; PhoneInfo.save(this@LinkService, m); Tiles.refresh(this@LinkService) }
                 is PhoneMessage.Weather -> { weather.value = m; PhoneInfo.save(this@LinkService, m); Tiles.refresh(this@LinkService) }
                 is PhoneMessage.Events -> { events.value = m.items; PhoneInfo.save(this@LinkService, m); Tiles.refresh(this@LinkService); scope.launch(Dispatchers.IO) { CalendarMirror.update(this@LinkService, m.items) } }
                 is PhoneMessage.Raw -> Features.handle(this@LinkService, m.type, m.json)
@@ -515,6 +537,7 @@ class LinkService : Service() {
 
     fun send(message: ByteArray) {
         if (phone == null || !subscribed) return
+        apple.noteTraffic(message.size)
         // ATT caps an attribute value at 512 bytes even when the MTU is 517.
         outbox.addAll(GBLink.chunks(message, minOf(mtu - 3, 512)))
         pump()

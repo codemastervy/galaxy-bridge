@@ -54,6 +54,8 @@ class PhoneNotifier(private val context: Context) {
     }
 
     fun post(e: Ancs.Event, d: Ancs.Details, app: String) {
+        // Switched to an Android phone: the iPhone stays linked but quiet.
+        if (WatchSettings.androidMode(context)) return
         if (e.category == Ancs.CATEGORY_INCOMING_CALL) {
             // With hands-free connected, Samsung's own call screen rings for this call; don't double up.
             if (CallAudio.hfpConnected(context)) return
@@ -70,6 +72,7 @@ class PhoneNotifier(private val context: Context) {
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setSubText(app)
+            .apply { AppIcons.icon(context, d.appId)?.let { setLargeIcon(android.graphics.drawable.Icon.createWithBitmap(it)) } }
             .setGroup(GROUP + d.appId)
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)

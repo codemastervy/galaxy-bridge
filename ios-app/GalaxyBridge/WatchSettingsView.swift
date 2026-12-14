@@ -62,6 +62,29 @@ struct WatchSettingsView: View {
             }
 
             Section {
+                Picker(selection: Binding(get: { s?.settings[WatchSetting.phoneMode.rawValue] ?? 0 },
+                                          set: { link.set(.phoneMode, $0) })) {
+                    Text("iPhone").tag(0)
+                    Text("Android phone").tag(1)
+                } label: {
+                    Label { Text("Watch is used with") } icon: { icon("iphone.and.arrow.forward", .indigo) }
+                }
+                Picker(selection: Binding(get: { s?.settings[WatchSetting.units.rawValue] ?? DistanceUnit.current.rawValue },
+                                          set: { v in DistanceUnit.current = DistanceUnit(rawValue: v) ?? .kilometres; link.set(.units, v) })) {
+                    ForEach(DistanceUnit.allCases) { Text($0.name).tag($0.rawValue) }
+                } label: {
+                    Label { Text("Distance") } icon: { icon("ruler.fill", .teal) }
+                }
+                Toggle(isOn: $link.alertWhenFull) {
+                    Label { Text("Alert when watch is charged") } icon: { icon("battery.100.bolt", .green) }
+                }
+            } header: {
+                Text("Watch")
+            } footer: {
+                Text("With an Android phone, the iPhone stays linked but sends no notifications, calls or music to the watch. Switch back here or from the iPhone battery tile; no re-pairing needed.")
+            }
+
+            Section {
                 HStack {
                     icon("sun.max.fill", .orange)
                     Slider(value: $brightness, in: 1...255) { editing in
