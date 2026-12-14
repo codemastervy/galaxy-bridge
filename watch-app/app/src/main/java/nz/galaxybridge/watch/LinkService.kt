@@ -491,6 +491,7 @@ class LinkService : Service() {
                     if (ok) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_INSUFFICIENT_AUTHORIZATION, 0, null)
             }
             if (!ok) return
+            apple.noteTraffic(value.size)
             val message = try {
                 assembler.append(value)
             } catch (e: GBLink.FramingException) {
@@ -536,6 +537,7 @@ class LinkService : Service() {
 
     fun send(message: ByteArray) {
         if (phone == null || !subscribed) return
+        apple.noteTraffic(message.size)
         // ATT caps an attribute value at 512 bytes even when the MTU is 517.
         outbox.addAll(GBLink.chunks(message, minOf(mtu - 3, 512)))
         pump()

@@ -57,11 +57,44 @@ class AppleClient(
     private val appNames = HashMap<String, String>()
     private val namePrefs = context.getSharedPreferences("appNames", Context.MODE_PRIVATE)
 
+    private val reconnect = ReconnectPolicy()
+    private val priority = LinkPriority()
+    private var linkUp = false
+
+    /** Connects now. Called whenever the iPhone (re)subscribes to GBLink, i.e. it's in range. */
     fun connect(device: BluetoothDevice) {
-        if (target == device && gatt != null) return
+        if (target == device && gatt != null && linkUp) return
         close()
         target = device
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    /**
+     * Traffic on the shared BLE link (GBLink rides the same connection). Bursts such as the camera
+     * preview or a file transfer get the high connection priority; idle runs at balanced.
+     */
+    fun noteTraffic(bytes: Int) {
+        priority.note(System.currentTimeMillis(), bytes)?.let { applyPriority(it) }
+    }
+
+    private val quietCheck = Runnable {
+        priority.update(System.currentTimeMillis())?.let { applyPriority(it) }
+        if (priority.high) scheduleQuietCheck()
+    }
+
+    private fun scheduleQuietCheck() {
+        main.removeCallbacks(quietCheck)
+        main.postDelayed(quietCheck, priority.quietMs + 500)
+    }
+
+    private fun applyPriority(high: Boolean) {
+        val g = gatt ?: return
+        if (!linkUp) return
+        runCatching {
+            g.requestConnectionPriority(if (high) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
+        }
+        Log.i(TAG, "connection priority ${if (high) "high" else "balanced"}")
+        if (high) scheduleQuietCheck()
     }
 
     fun close() {
@@ -73,6 +106,7 @@ class AppleClient(
     }
 
     private fun reset() {
+        linkUp = false
         ops.clear()
         opBusy = false
         fetchQueue.clear()
@@ -94,20 +128,27 @@ class AppleClient(
         enqueue { write(rc, byteArrayOf(command.toByte())) }
     }
 
+    /** Quick direct retries with backoff for a few minutes, then a background connect that never gives up. */
     private fun retry() {
         val device = target ?: return
+        val step = if (reconnect.mode == ReconnectPolicy.Mode.BACKGROUND) reconnect.onBackgroundFailed()
+                   else reconnect.onDisconnected(System.currentTimeMillis()) ?: return
+        Log.i(TAG, "reconnect in ${step.delayMs} ms (${if (step.autoConnect) "background" else "direct"})")
         main.postDelayed({
             if (target == device) {
                 gatt?.close()
-                gatt = device.connectGatt(context, true, callback, BluetoothDevice.TRANSPORT_LE)
+                gatt = device.connectGatt(context, step.autoConnect, callback, BluetoothDevice.TRANSPORT_LE)
             }
-        }, 3_000)
+        }, step.delayMs)
     }
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = main.post {
             if (g != gatt) return@post
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                linkUp = true
+                reconnect.onConnected()
+                runCatching { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED) }
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 reset()
