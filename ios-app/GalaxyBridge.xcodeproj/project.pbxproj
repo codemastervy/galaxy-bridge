@@ -34,6 +34,10 @@
 		D10000000000000000000005 /* GalaxyBridgeWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20000000000000000000004 /* GalaxyBridgeWidget.swift */; };
 		D10000000000000000000006 /* GalaxyBridgeWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D20000000000000000000007 /* GalaxyBridgeWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		E01000000000000000000100 /* AppIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000001 /* AppIcons.swift */; };
+		E01000000000000000000200 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000002 /* Intents.swift */; };
+		E01000000000000000000300 /* WatchControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000003 /* WatchControls.swift */; };
+		E01000000000000000000301 /* WatchControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000003 /* WatchControls.swift */; };
+		E01000000000000000000400 /* MoreWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000004 /* MoreWidgets.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -91,6 +95,9 @@
 		D20000000000000000000006 /* GalaxyBridgeWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GalaxyBridgeWidget.entitlements; sourceTree = "<group>"; };
 		D20000000000000000000007 /* GalaxyBridgeWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GalaxyBridgeWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E02000000000000000000001 /* AppIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIcons.swift; sourceTree = "<group>"; };
+		E02000000000000000000002 /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
+		E02000000000000000000003 /* WatchControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchControls.swift; sourceTree = "<group>"; };
+		E02000000000000000000004 /* MoreWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreWidgets.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -142,6 +149,8 @@
 		A40000000000000000000002 /* GalaxyBridge */ = {
 			isa = PBXGroup;
 			children = (
+				E02000000000000000000003 /* WatchControls.swift */,
+				E02000000000000000000002 /* Intents.swift */,
 				E02000000000000000000001 /* AppIcons.swift */,
 				A20000000000000000000001 /* GalaxyBridgeApp.swift */,
 				A20000000000000000000002 /* WatchLink.swift */,
@@ -182,6 +191,7 @@
 		D40000000000000000000001 /* GalaxyBridgeWidget */ = {
 			isa = PBXGroup;
 			children = (
+				E02000000000000000000004 /* MoreWidgets.swift */,
 				D20000000000000000000004 /* GalaxyBridgeWidget.swift */,
 				D20000000000000000000003 /* WatchSnapshot.swift */,
 				D20000000000000000000005 /* Info.plist */,
@@ -269,6 +279,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E01000000000000000000300 /* WatchControls.swift in Sources */,
+				E01000000000000000000200 /* Intents.swift in Sources */,
 				E01000000000000000000100 /* AppIcons.swift in Sources */,
 				A10000000000000000000001 /* GalaxyBridgeApp.swift in Sources */,
 				A10000000000000000000002 /* WatchLink.swift in Sources */,
@@ -298,6 +310,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E01000000000000000000400 /* MoreWidgets.swift in Sources */,
+				E01000000000000000000301 /* WatchControls.swift in Sources */,
 				D10000000000000000000005 /* GalaxyBridgeWidget.swift in Sources */,
 				D10000000000000000000004 /* WatchSnapshot.swift in Sources */,
 			);

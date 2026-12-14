@@ -538,6 +538,11 @@ final class MediaProductivityHub: ObservableObject {
 
     private func updateSnapshot(hr: Double?, steps: Double, battery: Int?, charging: Bool, connected: Bool) {
         var s = snapshot
+        // Training numbers are written by WorkoutStore; keep whatever is on disk.
+        let disk = WatchSnapshot.load()
+        s.weekWorkouts = disk.weekWorkouts; s.weekDistance = disk.weekDistance; s.weekStart = disk.weekStart
+        s.stepGoal = HealthDepthStore.shared.config.goalSteps
+        s.units = DistanceUnit.current.rawValue
         s.heartRate = hr.map { Int($0.rounded()) }
         s.steps = Int(steps)
         s.battery = battery ?? s.battery
