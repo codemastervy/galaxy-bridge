@@ -172,17 +172,26 @@ final class WatchLink: NSObject, ObservableObject {
         }
     }
 
-    private var warnedLowBattery = false
+    private var batteryAlerts = BatteryAlerts()
+    /// Tell the user once per charge when the watch is full (off by default would hide it; most want it).
+    @Published var alertWhenFull = UserDefaults.standard.object(forKey: "alertWhenFull") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(alertWhenFull, forKey: "alertWhenFull") }
+    }
 
-    /// Posts one local notification when the watch drops to 15%, like a native companion app.
+    /// One notification when the watch drops to 15%, and one when it's fully charged.
     private func updateBattery(_ pct: Int) {
         watchBattery = pct
-        if pct > 20 { warnedLowBattery = false }
-        guard pct <= 15, !warnedLowBattery, watchStatus?.charging != true else { return }
-        warnedLowBattery = true
+        guard let alert = batteryAlerts.update(percent: pct, charging: watchStatus?.charging) else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Watch battery low"
-        content.body = "Your Galaxy Watch is at \(pct)%."
+        switch alert {
+        case let .low(p):
+            content.title = "Watch battery low"
+            content.body = "Your Galaxy Watch is at \(p)%."
+        case .full:
+            guard alertWhenFull else { return }
+            content.title = "Watch charged"
+            content.body = "Your Galaxy Watch is at 100%. You can take it off the charger."
+        }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "watchBattery", content: content, trigger: nil))
     }
 
@@ -252,6 +261,7 @@ final class WatchLink: NSObject, ObservableObject {
             updateBattery(percent)
         case let .status(s):
             watchStatus = s
+            if let u = s.settings[WatchSetting.units.rawValue], let unit = DistanceUnit(rawValue: u) { DistanceUnit.current = unit }
             updateBattery(s.pct)
             watchAppVersion = s.app
         case let .find(on):

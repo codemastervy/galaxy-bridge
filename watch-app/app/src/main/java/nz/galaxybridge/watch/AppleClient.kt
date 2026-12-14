@@ -26,6 +26,8 @@ class AppleClient(
     private val context: Context,
     private val onNotification: (Ancs.Event, Ancs.Details, appName: String) -> Unit,
     private val onRemoved: (uid: Int) -> Unit,
+    /** The iPhone's Battery Service level, 0–100. */
+    private val onPhoneBattery: (Int) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "AppleClient"
@@ -134,6 +136,10 @@ class AppleClient(
                     enqueue { write(eu, Ams.SUBSCRIBE_TRACK) }
                 }
             }
+            g.getService(PhoneBattery.SERVICE)?.getCharacteristic(PhoneBattery.LEVEL)?.let { level ->
+                subscribe(level)
+                enqueue { gatt?.readCharacteristic(level) == true }
+            }
             if (ancs == null && ams == null) retryDiscovery(g)
         }.let { }
 
@@ -157,6 +163,19 @@ class AppleClient(
             }
             opDone()
         }.let { }
+
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) changed(c, value)
+            main.post { opDone() }
+        }
+
+        @Deprecated("Pre-33 callback")
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT >= 33) return
+            @Suppress("DEPRECATION") val v = c.value
+            if (status == BluetoothGatt.GATT_SUCCESS && v != null) changed(c, v)
+            main.post { opDone() }
+        }
 
         @Deprecated("Pre-33 callback")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
@@ -190,6 +209,7 @@ class AppleClient(
                 Ancs.NOTIFICATION_SOURCE -> Ancs.parseEvent(v)?.let(::onEvent)
                 Ancs.DATA_SOURCE -> onData(v)
                 Ams.ENTITY_UPDATE -> nowPlaying.value = nowPlaying.value.apply(v)
+                PhoneBattery.LEVEL -> v.firstOrNull()?.let { onPhoneBattery(it.toInt() and 0xFF) }
             }
         }
     }
