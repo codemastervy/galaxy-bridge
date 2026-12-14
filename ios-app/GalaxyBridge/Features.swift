@@ -95,7 +95,7 @@ final class FeatureHub: ObservableObject {
 
     init() {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { Task { await self?.sendReminders() } }
+            MainActor.assumeIsolated { Task { @MainActor in await self?.sendReminders() } }
         }
     }
 
