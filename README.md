@@ -101,13 +101,15 @@ Tested on a Galaxy Watch4 Classic (SM-R890, Wear OS 5 / One UI Watch 6) with an 
 
 ## Installing on the watch
 
-Turn on **Developer options → Wireless debugging** on the watch, connect with `adb`, then:
+Turn on **Developer options → Wireless debugging** on the watch, connect with `adb`, then run the
+install script. It installs the APK, grants every permission below in one go, and prints anything
+the watch refused:
 
 ```sh
-adb install WearOSBridge-1.1.0.apk
+scripts/install-watch.sh WearOSBridge-1.2.0.apk
 ```
 
-Some features need one-time permissions that only `adb` can grant (they're optional; each feature
+Or by hand: `adb install WearOSBridge-1.2.0.apk`. Some features need one-time permissions that only `adb` can grant (they're optional; each feature
 says when it's missing one):
 
 ```sh
