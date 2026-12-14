@@ -14,8 +14,8 @@ android {
         applicationId = "nz.galaxybridge.watch"
         minSdk = 30
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.1.0"
+        versionCode = 6
+        versionName = "1.2.0"
     }
 
     // Release key lives outside git (tools/signing); without it the release build is unsigned.
