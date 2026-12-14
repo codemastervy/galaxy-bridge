@@ -17,11 +17,11 @@
       "category": "utilities",
       "versions": [
         {
-          "version": "1.1.0",
-          "date": "2026-11-07",
-          "size": 1307432,
-          "downloadURL": "https://github.com/codemastervy/galaxy-bridge/releases/download/v1.1.0/WearOSBridge-1.1.0-unsigned.ipa",
-          "localizedDescription": "Wear OS Bridge 1.1.0",
+          "version": "1.2.0",
+          "date": "2026-12-14",
+          "size": 2741265,
+          "downloadURL": "https://github.com/codemastervy/galaxy-bridge/releases/download/v1.2.0/WearOSBridge-1.2.0-unsigned.ipa",
+          "localizedDescription": "Brings Wear OS Bridge level with galaxios (PR #2).\n\n**Watch**\n- Real app icons on iPhone notifications\n- iPhone / Android switch (Settings, or the iPhone battery tile)\n- Gym rest timer screen and tile\n- Kilometres or miles\n- Shows the iPhone's battery even when the iPhone app is closed\n- Software update from GitHub Releases (Settings \u2192 Software update, over Wi-Fi)\n- Faster reconnects, lower-power idle link, heart-rate batching and GPS warm-up for workouts\n\n**iPhone**\n- Workout library: route map coloured by pace, pace and heart-rate charts, splits, zones, laps, personal records\n- GPX and CSV export\n- 30-day health trends that work with Apple Health off\n- Focus filter for watch Do Not Disturb; Siri and Shortcuts; Control Centre Find My Watch (iOS 18)\n- Steps and training widgets; \"watch charged\" alert\n\n**Install**\n- Watch: `scripts/install-watch.sh WearOSBridge-1.2.0.apk`. This APK uses the same release key as 1.1.0. A watch running a debug build must uninstall it first (this forgets the iPhone pairing).\n- iPhone: sideload the IPA, or add the SideStore source `https://github.com/codemastervy/galaxy-bridge/releases/latest/download/apps.json`\n",
           "minOSVersion": "17.0"
         }
       ],
