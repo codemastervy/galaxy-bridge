@@ -1114,22 +1114,6 @@ struct RecordingsView: View {
     }
 }
 
-struct WorkoutsInfoView: View {
-    @EnvironmentObject var health: HealthSync
-    var body: some View {
-        Form {
-            Section {
-                Label("On the watch, open Wear OS Bridge → Workout and pick Run, Walk, Cycle, Hike or Workout.", systemImage: "1.circle")
-                Label("Tap End when you finish. The workout and its GPS route go to Apple Health the next time the watch connects.", systemImage: "2.circle")
-            }
-            if let last = health.lastWorkout { Section("Last saved") { Text(last) } }
-            Section { Button("Allow workouts in Apple Health") { Task { await health.requestAccess() } } }
-        }
-        .auroraScreen()
-        .navigationTitle("Workouts")
-    }
-}
-
 /// Place/answer/reject/hang up calls with the audio on the watch (HFP), and how texts work.
 /// Call control needs a classic-Bluetooth hands-free bond between the watch and iPhone, which is
 /// separate from the Wear OS Bridge (BLE) connection.

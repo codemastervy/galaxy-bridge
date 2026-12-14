@@ -332,7 +332,8 @@ private struct HealthView: View {
                 SectionTitle(text: "Sensors & workouts")
                 FeatureTileGrid(items: [
                     FeatureTile(title: "Body sensors", sub: "SpO₂, ECG, body comp", symbol: "heart.text.square.fill", color: .red, dest: AnyView(BodySensorsView())),
-                    FeatureTile(title: "Workouts", sub: "Saved to Health", symbol: "figure.run", color: .green, dest: AnyView(WorkoutsInfoView())),
+                    FeatureTile(title: "Workouts", sub: "Routes, splits, records", symbol: "figure.run", color: .green, dest: AnyView(WorkoutLibraryView())),
+                    FeatureTile(title: "Trends", sub: "7 and 30 days", symbol: "chart.bar.fill", color: .teal, dest: AnyView(HealthTrendsView())),
                     FeatureTile(title: "Stress & HRV", sub: "Measure, estimate", symbol: "waveform.path.ecg", color: .purple, dest: AnyView(StressHrvView())),
                     FeatureTile(title: "Goals & reminders", sub: "Rings, move, water", symbol: "target", color: .orange, dest: AnyView(GoalsRemindersView())),
                     FeatureTile(title: "Water & caffeine", sub: "Log intake", symbol: "drop.fill", color: .cyan, dest: AnyView(IntakeView())),

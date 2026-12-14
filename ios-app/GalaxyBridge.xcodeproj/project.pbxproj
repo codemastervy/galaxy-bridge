@@ -38,6 +38,8 @@
 		E01000000000000000000300 /* WatchControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000003 /* WatchControls.swift */; };
 		E01000000000000000000301 /* WatchControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000003 /* WatchControls.swift */; };
 		E01000000000000000000400 /* MoreWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000004 /* MoreWidgets.swift */; };
+		E01000000000000000000500 /* WorkoutLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000005 /* WorkoutLibrary.swift */; };
+		E01000000000000000000600 /* WorkoutLibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000006 /* WorkoutLibraryViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -98,6 +100,8 @@
 		E02000000000000000000002 /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
 		E02000000000000000000003 /* WatchControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchControls.swift; sourceTree = "<group>"; };
 		E02000000000000000000004 /* MoreWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreWidgets.swift; sourceTree = "<group>"; };
+		E02000000000000000000005 /* WorkoutLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLibrary.swift; sourceTree = "<group>"; };
+		E02000000000000000000006 /* WorkoutLibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLibraryViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -149,6 +153,8 @@
 		A40000000000000000000002 /* GalaxyBridge */ = {
 			isa = PBXGroup;
 			children = (
+				E02000000000000000000006 /* WorkoutLibraryViews.swift */,
+				E02000000000000000000005 /* WorkoutLibrary.swift */,
 				E02000000000000000000003 /* WatchControls.swift */,
 				E02000000000000000000002 /* Intents.swift */,
 				E02000000000000000000001 /* AppIcons.swift */,
@@ -279,6 +285,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E01000000000000000000600 /* WorkoutLibraryViews.swift in Sources */,
+				E01000000000000000000500 /* WorkoutLibrary.swift in Sources */,
 				E01000000000000000000300 /* WatchControls.swift in Sources */,
 				E01000000000000000000200 /* Intents.swift in Sources */,
 				E01000000000000000000100 /* AppIcons.swift in Sources */,
