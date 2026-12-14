@@ -64,6 +64,30 @@ final class WatchLink: NSObject, ObservableObject {
     private var assembler = GBLinkAssembler()
     private var pendingWrites: [Data] = []
 
+    /// The app's one link. Siri, Shortcuts, the Focus filter and Control Centre use it too, and may
+    /// start the app in the background to do so.
+    static let shared = WatchLink()
+
+    /// Settings to apply once the watch connects (e.g. a Focus changed while it was out of reach).
+    private var pendingOnConnect: [GBMessage] = []
+
+    /// Sends now if connected; otherwise waits up to `timeout` for the link, and if it still isn't
+    /// up, keeps the message to send on the next connection. Returns whether it was sent now.
+    @discardableResult
+    func sendWhenConnected(_ message: GBMessage, timeout: TimeInterval = 8) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while status != .connected, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        if status == .connected {
+            send(message)
+            return true
+        }
+        pendingOnConnect.append(message)
+        if pendingOnConnect.count > 10 { pendingOnConnect.removeFirst(pendingOnConnect.count - 10) }
+        return false
+    }
+
     override init() {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main,
@@ -248,6 +272,9 @@ final class WatchLink: NSObject, ObservableObject {
             }
             send(.hello(protocolVersion: GBLink.protocolVersion, appVersion: AppInfo.version))
             send(.getStatus)
+            let queued = pendingOnConnect
+            pendingOnConnect = []
+            queued.forEach(send)
         case let .samples(batchId, items):
             Task {
                 // Ack only after HealthKit has stored the batch, so the watch keeps it otherwise.

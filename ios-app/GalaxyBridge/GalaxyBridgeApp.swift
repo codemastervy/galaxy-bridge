@@ -3,12 +3,17 @@ import SwiftUI
 
 @main
 struct GalaxyBridgeApp: App {
-    @StateObject private var link = WatchLink()
+    @StateObject private var link = WatchLink.shared
     @StateObject private var health = HealthSync()
     @StateObject private var camera = Camera()
     @StateObject private var phone = PhoneServices()
     @StateObject private var hub = FeatureHub()
     @StateObject private var extras = MediaProductivityHub()
+
+    init() {
+        // Siri, Shortcuts and Control Centre may start the app in the background; hook them up first.
+        WatchIntentBridge.install()
+    }
 
     var body: some Scene {
         WindowGroup {
