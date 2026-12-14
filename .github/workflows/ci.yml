@@ -24,3 +24,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew
       - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+  ios:
+    # Runs the shared protocol tests and builds the iPhone app (and its widget) with signing off.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: WearLink tests
+        working-directory: WearLink
+        run: swift test
+      - name: Build iPhone app
+        run: |
+          xcodebuild -project ios-app/GalaxyBridge.xcodeproj -scheme GalaxyBridge \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO build
