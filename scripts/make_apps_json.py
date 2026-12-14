@@ -47,7 +47,7 @@ def build(version, date, size, url, notes):
         "iconURL": f"{RAW}/ios-app/GalaxyBridge/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
         "apps": [{
             "name": "Wear OS Bridge",
-            "bundleIdentifier": "nz.galaxybridge.app",
+            "bundleIdentifier": "nz.isherveer.galaxybridge",
             "developerName": "codemastervy",
             "subtitle": "Galaxy Watch companion for iPhone",
             "localizedDescription": (
