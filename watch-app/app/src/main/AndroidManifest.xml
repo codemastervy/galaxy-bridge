@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Software update from GitHub Releases (only when the user taps Check). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Rest timer buzz on time with the screen off. USE_EXACT_ALARM is granted at install on Android 13+. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
@@ -447,6 +449,10 @@
 
         <receiver
             android:name=".RestTimerReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".UpdateResultReceiver"
             android:exported="false" />
 
         <service

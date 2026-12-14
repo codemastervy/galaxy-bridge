@@ -474,6 +474,8 @@ class MainActivity : ComponentActivity() {
         var error by remember { mutableStateOf<String?>(null) }
         val current = live
         if (current == null) {
+            // Warm up GPS and heart rate while a workout is being picked.
+            LaunchedEffect(Unit) { Workouts.warmUp(this@MainActivity) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val tints = listOf(Good, Accent2, Wait, Color(0xFFB04CFF), Color(0xFF8E96B8))
                 for ((i, k) in Workouts.Kind.entries.withIndex()) Chip(
@@ -570,6 +572,8 @@ class MainActivity : ComponentActivity() {
         item { PermissionChips() }
         item { SectionLabel("Phone") }
         item { PhoneChips() }
+        item { SectionLabel("Software update") }
+        item { UpdateChip() }
         item { AboutText() }
     }
 
@@ -611,6 +615,32 @@ class MainActivity : ComponentActivity() {
             onClick = { WatchSettings.set(context, WatchSettings.UNITS, if (miles) 0 else 1) },
             label = { Text("Distance") },
             secondaryLabel = { Text(if (miles) "Miles" else "Kilometres") },
+            colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    @Composable
+    private fun UpdateChip() {
+        val st by Updater.state.collectAsState()
+        val (label, sub) = when (val u = st) {
+            Updater.State.Idle -> "Check for update" to "Version ${BuildConfig.VERSION_NAME} · needs Wi-Fi"
+            Updater.State.Checking -> "Checking…" to "GitHub Releases"
+            is Updater.State.UpToDate -> "Up to date" to "Version ${u.version}"
+            is Updater.State.Available -> "Install ${u.release.version}" to "Tap to download and install"
+            is Updater.State.Downloading -> "Downloading ${u.percent}%" to "Keep the watch on Wi-Fi"
+            Updater.State.Installing -> "Installing…" to "Confirm on the watch"
+            is Updater.State.Failed -> "Try again" to u.message
+        }
+        Chip(
+            onClick = {
+                when (val u = st) {
+                    is Updater.State.Available -> lifecycleScope.launch { Updater.install(this@MainActivity, u.release) }
+                    Updater.State.Checking, is Updater.State.Downloading, Updater.State.Installing -> Unit
+                    else -> lifecycleScope.launch { Updater.check(this@MainActivity) }
+                }
+            },
+            label = { Text(label) },
+            secondaryLabel = { Text(sub, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
         )
     }
