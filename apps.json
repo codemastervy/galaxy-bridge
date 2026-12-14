@@ -1,0 +1,48 @@
+{
+  "name": "Wear OS Bridge",
+  "identifier": "nz.galaxybridge.source",
+  "sourceURL": "https://github.com/codemastervy/galaxy-bridge/releases/latest/download/apps.json",
+  "website": "https://github.com/codemastervy/galaxy-bridge",
+  "subtitle": "Use a Galaxy Watch with an iPhone.",
+  "iconURL": "https://raw.githubusercontent.com/codemastervy/galaxy-bridge/main/ios-app/GalaxyBridge/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+  "apps": [
+    {
+      "name": "Wear OS Bridge",
+      "bundleIdentifier": "nz.galaxybridge.app",
+      "developerName": "codemastervy",
+      "subtitle": "Galaxy Watch companion for iPhone",
+      "localizedDescription": "Notifications, calls, music, health sync to Apple Health, workouts with routes, watch faces and settings for a Samsung Galaxy Watch paired with an iPhone. Needs the Wear OS Bridge app on the watch.",
+      "iconURL": "https://raw.githubusercontent.com/codemastervy/galaxy-bridge/main/ios-app/GalaxyBridge/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+      "tintColor": "#2ED1DB",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "date": "2026-11-07",
+          "size": 1307432,
+          "downloadURL": "https://github.com/codemastervy/galaxy-bridge/releases/download/v1.1.0/WearOSBridge-1.1.0-unsigned.ipa",
+          "localizedDescription": "Wear OS Bridge 1.1.0",
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.developer.healthkit"
+        ],
+        "privacy": {
+          "NSBluetoothAlwaysUsageDescription": "Wear OS Bridge connects to your Galaxy Watch over Bluetooth.",
+          "NSHealthUpdateUsageDescription": "Saves readings and workouts from your Galaxy Watch to Apple Health.",
+          "NSHealthShareUsageDescription": "Reads height, weight, sex and age for the watch's body-composition reading.",
+          "NSCalendarsFullAccessUsageDescription": "Your upcoming events are shown on your watch.",
+          "NSRemindersFullAccessUsageDescription": "Your reminders are shown on a watch tile.",
+          "NSContactsUsageDescription": "Your contacts are copied to your watch so you can call them from it.",
+          "NSCameraUsageDescription": "The camera lets your watch act as a remote shutter.",
+          "NSPhotoLibraryAddUsageDescription": "Photos you take with the watch shutter are saved to your library.",
+          "NSLocationWhenInUseUsageDescription": "Your approximate location is used for the weather on your watch.",
+          "NSAppleMusicUsageDescription": "Lets your watch scrub the song playing in Apple Music."
+        }
+      }
+    }
+  ],
+  "news": []
+}
