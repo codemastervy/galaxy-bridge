@@ -488,6 +488,12 @@ class MainActivity : ComponentActivity() {
                     colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
                 )
                 error?.let { Text(it, style = MaterialTheme.typography.caption3, color = Wait, textAlign = TextAlign.Center) }
+                Chip(
+                    onClick = { RestTimerActivity.open(this@MainActivity) },
+                    label = { Text("Rest timer", fontWeight = FontWeight.SemiBold) },
+                    secondaryLabel = { Text("Gym sets: 1 to 3 min", maxLines = 1) },
+                    colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
+                )
                 Text("Saved to Apple Health with your route", style = MaterialTheme.typography.caption3, color = Dim,
                     textAlign = TextAlign.Center)
             }
@@ -501,8 +507,11 @@ class MainActivity : ComponentActivity() {
             Text(current.kind.label + if (current.gps) " · GPS" else "", style = MaterialTheme.typography.caption2, color = Good)
             Text("%d:%02d:%02d".format(secs / 3600, secs / 60 % 60, secs % 60), fontSize = 28.sp,
                 fontWeight = FontWeight.Bold, color = Color.White)
-            Text("♥ ${current.hr.toInt().takeIf { it > 0 } ?: "--"}   ${"%.2f".format(current.distM / 1000)} km   ${current.kcal.toInt()} kcal",
+            val miles = Units.miles(this@MainActivity)
+            Text("♥ ${current.hr.toInt().takeIf { it > 0 } ?: "--"}   ${Units.formatDistance(current.distM, miles)}   ${current.kcal.toInt()} kcal",
                 style = MaterialTheme.typography.caption2, color = Color.White)
+            if (current.gps) Text(Units.formatPace(secs.toDouble(), current.distM, miles),
+                style = MaterialTheme.typography.caption3, color = Dim)
             WorkoutExtras.Controls(current,
                 onPause = { lifecycleScope.launch { Workouts.pause(this@MainActivity) } },
                 onResume = { lifecycleScope.launch { Workouts.resume(this@MainActivity) } },
@@ -555,6 +564,8 @@ class MainActivity : ComponentActivity() {
         item { Toggle("Incoming calls", WatchSettings.CALLS) }
         item { Toggle("Clear on iPhone too", WatchSettings.CLEAR_ON_IPHONE) }
         item { Toggle("Music controls", WatchSettings.MUSIC) }
+        item { PhoneModeChip() }
+        item { UnitsChip() }
         item { SectionLabel("Let iPhone change") }
         item { PermissionChips() }
         item { SectionLabel("Phone") }
@@ -574,6 +585,33 @@ class MainActivity : ComponentActivity() {
             toggleControl = { androidx.wear.compose.material.Icon(
                 imageVector = ToggleChipDefaults.switchIcon(on), contentDescription = if (on) "On" else "Off") },
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    /** iPhone / Android switch: on Android the iPhone stays linked but sends nothing to the screen. */
+    @Composable
+    private fun PhoneModeChip() {
+        val context = LocalContext.current
+        val version by WatchSettings.changes.collectAsState()
+        val android = remember(version) { WatchSettings.androidMode(context) }
+        Chip(
+            onClick = { WatchSettings.set(context, WatchSettings.PHONE_MODE, if (android) 0 else 1) },
+            label = { Text(if (android) "Using Android phone" else "Using iPhone") },
+            secondaryLabel = { Text(if (android) "Tap to switch back to iPhone" else "Tap to quiet the iPhone", maxLines = 1) },
+            colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    @Composable
+    private fun UnitsChip() {
+        val context = LocalContext.current
+        val version by WatchSettings.changes.collectAsState()
+        val miles = remember(version) { WatchSettings.miles(context) }
+        Chip(
+            onClick = { WatchSettings.set(context, WatchSettings.UNITS, if (miles) 0 else 1) },
+            label = { Text("Distance") },
+            secondaryLabel = { Text(if (miles) "Miles" else "Kilometres") },
+            colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
         )
     }
 

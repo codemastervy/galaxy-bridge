@@ -26,6 +26,7 @@ object WorkoutExtras {
     @Composable
     fun Controls(live: Workouts.Live, onPause: () -> Unit, onResume: () -> Unit, onLap: () -> Unit) {
         val laps by Workouts.laps.collectAsState()
+        val miles = Units.miles(androidx.compose.ui.platform.LocalContext.current)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             when {
                 live.autoPaused -> Text("Auto-paused", style = MaterialTheme.typography.caption2, color = Color(0xFFFFC542))
@@ -41,7 +42,7 @@ object WorkoutExtras {
                     colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF1E8C95))) { Text("Lap") }
             }
             for (l in laps.takeLast(3).reversed()) {
-                Text("Lap ${l.n}  ${clock(l.activeMs)}  ${"%.2f".format(l.distM / 1000)} km",
+                Text("Lap ${l.n}  ${clock(l.activeMs)}  ${Units.formatDistance(l.distM, miles)}",
                     style = MaterialTheme.typography.caption3, color = Color.White)
             }
         }

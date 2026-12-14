@@ -51,12 +51,17 @@ object WatchSettings {
     const val VOLUME_RING = "vol.ring"
     /** 0 sound, 1 vibrate, 2 mute. */
     const val SOUND_MODE = "sound"
+    /** 0 iPhone, 1 Android: on Android the iPhone goes quiet (no notifications, calls or music). */
+    const val PHONE_MODE = "phone"
+    /** 0 kilometres, 1 miles. Distances are always stored in metres; this is display only. */
+    const val UNITS = "units"
 
     private val APP_KEYS = mapOf(
         NOTIFICATIONS to 1, CALLS to 1, CLEAR_ON_IPHONE to 1, MUSIC to 1,
         SYNC_HEART to 1, SYNC_STEPS to 1, SYNC_ENERGY to 1, SYNC_DISTANCE to 1, SYNC_FLOORS to 1,
         // Samsung-only sensors and sleep default off; turned on from the iPhone once dev mode is set.
         SYNC_SPO2 to 0, SYNC_SKIN_TEMP to 0, SYNC_SLEEP to 0,
+        PHONE_MODE to 0, UNITS to 0,
     )
     private val RANGES = APP_KEYS.mapValues { 0..1 } + mapOf(
         BRIGHTNESS to 1..255,
@@ -112,6 +117,11 @@ object WatchSettings {
         SampleKind.HRV, SampleKind.SLEEPING_HEART_RATE -> SYNC_HEART
         SampleKind.WATER, SampleKind.CAFFEINE, SampleKind.MENSTRUAL_FLOW -> SYNC_HEART
     })
+
+    /** True when the user has switched the watch to an Android phone; the iPhone link stays up but quiet. */
+    fun androidMode(c: Context) = prefs(c).getInt(PHONE_MODE, 0) == 1
+
+    fun miles(c: Context) = prefs(c).getInt(UNITS, 0) == 1
 
     fun canWriteSystem(c: Context) = Settings.System.canWrite(c)
     fun canChangeDnd(c: Context) = c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted

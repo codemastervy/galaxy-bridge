@@ -69,7 +69,7 @@ object Reminders {
 object Tiles {
     fun refresh(c: Context) {
         for (cls in listOf(CalendarTile::class.java, RemindersTile::class.java, WeatherTile::class.java,
-            PhoneBatteryTile::class.java, NowPlayingTile::class.java)) {
+            PhoneBatteryTile::class.java, NowPlayingTile::class.java, RestTimerTile::class.java)) {
             runCatching { TileService.getUpdater(c).requestUpdate(cls) }
         }
     }
@@ -186,11 +186,17 @@ class WeatherTile : SimpleTile() {
 
 class PhoneBatteryTile : SimpleTile() {
     override fun build(clicked: String): TileBuilders.Tile {
+        // iPhone / Android switch: the iPhone goes quiet but stays linked, so switching back is instant.
+        if (clicked == "mode") WatchSettings.set(this, WatchSettings.PHONE_MODE, if (WatchSettings.androidMode(this)) 0 else 1)
+        val android = WatchSettings.androidMode(this)
         val b = PhoneInfo.battery(this)
         return Tiles.page(this, Tiles.column(
             Tiles.text("iPhone", 12f, Tiles.DIM),
-            Tiles.text(b?.let { "${it.first}%" } ?: "--", 40f, bold = true),
-            Tiles.text(when { b == null -> "Not connected"; b.second -> "Charging"; else -> "Battery" }, 13f, Tiles.ACCENT)), 5 * 60_000L)
+            Tiles.text(b?.let { "${it.first}%" } ?: "--", 36f, bold = true),
+            Tiles.text(when { b == null -> "Not connected"; b.second -> "Charging"; else -> "Battery" }, 13f, Tiles.ACCENT),
+            Tiles.space(6f),
+            Tiles.chip(this, Tiles.text(if (android) "Using Android · switch" else "Using iPhone · switch", 12f), "mode",
+                color = if (android) 0x5530D158 else Tiles.CHIP, width = 150f)), 5 * 60_000L)
     }
 }
 
@@ -201,7 +207,7 @@ class NowPlayingTile : SimpleTile() {
             "toggle" -> LinkService.media(Ams.CMD_TOGGLE)
             "next" -> LinkService.media(Ams.CMD_NEXT)
         }
-        val np = AppleClient.nowPlaying.value
+        val np = if (WatchSettings.androidMode(this)) Ams.NowPlaying() else AppleClient.nowPlaying.value
         fun button(label: String, id: String) = Tiles.chip(this, Tiles.text(label, 16f, bold = true), id, width = 48f)
         return Tiles.page(this, Tiles.column(
             Tiles.text("Now playing", 12f, Tiles.DIM),
