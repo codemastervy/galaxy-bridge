@@ -27,7 +27,7 @@ struct WatchSnapshot: Codable, Equatable {
     /// Week (Monday-first per the user's calendar) the training numbers belong to.
     var weekStart: Date?
 
-    static let appGroup = "group.nz.galaxybridge.app"
+    static let appGroup = "group.nz.isherveer.galaxybridge"
     private static let key = "watchSnapshot"
 
     static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }

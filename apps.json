@@ -8,7 +8,7 @@
   "apps": [
     {
       "name": "Wear OS Bridge",
-      "bundleIdentifier": "nz.galaxybridge.app",
+      "bundleIdentifier": "nz.isherveer.galaxybridge",
       "developerName": "codemastervy",
       "subtitle": "Galaxy Watch companion for iPhone",
       "localizedDescription": "Notifications, calls, music, health sync to Apple Health, workouts with routes, watch faces and settings for a Samsung Galaxy Watch paired with an iPhone. Needs the Wear OS Bridge app on the watch.",

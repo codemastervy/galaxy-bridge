@@ -135,7 +135,7 @@ struct TrainingView: View {
 @available(iOS 18.0, *)
 struct FindWatchControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "nz.galaxybridge.app.findWatch") {
+        StaticControlConfiguration(kind: "nz.isherveer.galaxybridge.findWatch") {
             ControlWidgetButton(action: FindMyWatchIntent(ring: true)) {
                 Label("Find My Watch", systemImage: "applewatch.radiowaves.left.and.right")
             }
