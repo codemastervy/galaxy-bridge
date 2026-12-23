@@ -38,6 +38,8 @@ final class CallsSafetyStore: NSObject, ObservableObject {
 
     static let defaultReplies = ["On my way", "Running late", "Can't talk now", "Call you back soon", "Yes", "No", "Thanks!"]
 
+    /// Stops the ordinary "find my iPhone" ring when its notification is tapped.
+    var stopFindingPhone: (() -> Void)?
     private weak var hub: FeatureHub?
     private var delegateInstalled = false
 
@@ -323,6 +325,7 @@ extension CallsSafetyStore: UNUserNotificationCenterDelegate {
         let url = (info[key] as? String).flatMap(URL.init(string:))
         Task { @MainActor in
             if id == "findLoud" { CallsSafetyStore.shared.stopLoudRing() }
+            if id == "find" { CallsSafetyStore.shared.stopFindingPhone?() }
             if let url, action != UNNotificationDismissActionIdentifier { UIApplication.shared.open(url) }
         }
         completionHandler()

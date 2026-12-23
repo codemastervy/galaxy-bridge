@@ -1,5 +1,6 @@
 package nz.galaxybridge.watch
 
+import java.time.LocalDate
 import android.content.Context
 import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.wear.protolayout.ActionBuilders
@@ -21,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 /** iPhone Reminders, as sent by the phone. Ticking one off on the watch tells the phone. */
 object Reminders {
@@ -174,13 +176,23 @@ class RemindersTile : SimpleTile() {
 
 class WeatherTile : SimpleTile() {
     override fun build(clicked: String): TileBuilders.Tile {
-        val w = LinkService.weather.value
+        val w = PhoneInfo.weather()
             ?: return Tiles.page(this, Tiles.column(Tiles.text("Weather", 12f, Tiles.DIM), Tiles.text("Waiting for iPhone", 13f)))
         return Tiles.page(this, Tiles.column(
             Tiles.text(w.place.ifEmpty { "Weather" }, 12f, Tiles.DIM),
             Tiles.text(weatherSymbol(w.code), 30f),
-            Tiles.text("${w.tempC.toInt()}°", 34f, bold = true),
-            Tiles.text("H ${w.highC.toInt()}°  L ${w.lowC.toInt()}°", 13f, Tiles.DIM)))
+            Tiles.text("${w.tempC.roundToInt()}°", 34f, bold = true),
+            Tiles.text(listOfNotNull("H ${w.highC.roundToInt()}°  L ${w.lowC.roundToInt()}°",
+                w.days.firstOrNull { it.date == LocalDate.now() }?.rain?.takeIf { it >= 0 }?.let { "$it% rain" }).joinToString("  "), 13f, Tiles.DIM),
+            *nextDays(w.days, LocalDate.now()).flatMap { listOf(Tiles.space(2f), Tiles.text(it, 12f)) }.toTypedArray()))
+    }
+
+    companion object {
+        /** "Fri 🌧️ 21° / 9° 40%" for the days after today, so an old forecast never shows a past day. */
+        fun nextDays(days: List<PhoneMessage.Day>, today: LocalDate): List<String> = days.filter { it.date > today }.take(2).map { d ->
+            val name = d.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+            "$name ${weatherSymbol(d.code)} ${d.highC.roundToInt()}° / ${d.lowC.roundToInt()}°" + if (d.rain >= 0) " ${d.rain}%" else ""
+        }
     }
 }
 

@@ -23,7 +23,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
-import android.os.VibratorManager
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
@@ -202,7 +201,7 @@ object SafetyMonitor {
 
     /** Strong vibration plus an alarm tone during the countdown, so the wearer notices. */
     private fun alarm(c: Context, on: Boolean) {
-        val v = c.getSystemService(VibratorManager::class.java).defaultVibrator
+        val v = c.vibrator()
         ringtone?.stop(); ringtone = null
         v.cancel()
         if (!on) return
@@ -417,7 +416,7 @@ object FindLoud {
         val c = ctx.applicationContext
         main.removeCallbacks(escalate); main.removeCallbacks(timeout)
         ringtone?.stop(); ringtone = null
-        c.getSystemService(VibratorManager::class.java).defaultVibrator.cancel()
+        c.vibrator().cancel()
         if (savedVolume >= 0) runCatching { c.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0) }
         savedVolume = -1
         c.getSystemService(NotificationManager::class.java).cancel(NOTIFY_ID)
@@ -436,7 +435,7 @@ object FindLoud {
             val frac = (0.4 + 0.6 * step / 10.0).coerceAtMost(1.0)
             runCatching { am.setStreamVolume(AudioManager.STREAM_ALARM, (max * frac).toInt().coerceAtLeast(1), 0) }
             val amp = (80 + 175 * step / 10).coerceAtMost(255)
-            c.getSystemService(VibratorManager::class.java).defaultVibrator.vibrate(
+            c.vibrator().vibrate(
                 VibrationEffect.createWaveform(longArrayOf(0, 500, 300), intArrayOf(0, amp, 0), 0))
             step++
             if (step <= 10) main.postDelayed(this, STEP_MS)

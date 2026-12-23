@@ -1,5 +1,6 @@
 package nz.galaxybridge.watch
 
+import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -118,7 +119,9 @@ sealed class PhoneMessage {
     object GetStatus : PhoneMessage()
     data class PhoneBattery(val percent: Int, val charging: Boolean) : PhoneMessage()
     data class Weather(val place: String, val tempC: Double, val highC: Double, val lowC: Double,
-                       val code: Int, val at: Long) : PhoneMessage()
+                       val code: Int, val at: Long, val days: List<Day> = emptyList()) : PhoneMessage()
+    /** One forecast day, today first; [rain] is the chance in percent, or -1 when unknown. */
+    data class Day(val date: LocalDate, val highC: Double, val lowC: Double, val code: Int, val rain: Int)
     data class Events(val items: List<Event>) : PhoneMessage()
     data class Event(val title: String, val start: Long, val end: Long, val allDay: Boolean)
     /** A feature message; [Features] validates its fields. */
@@ -164,7 +167,7 @@ sealed class PhoneMessage {
                     val t = json.optDouble("temp"); val hi = json.optDouble("hi"); val lo = json.optDouble("lo")
                     if (listOf(t, hi, lo).any { !it.isFinite() || it !in -90.0..60.0 }) return null
                     Weather(clean(json.optString("place", "")).take(32), t, hi, lo,
-                        json.optInt("code", 0).coerceIn(0, 99), json.optLong("at", 0))
+                        json.optInt("code", 0).coerceIn(0, 99), json.optLong("at", 0), forecast(json.optJSONArray("days")))
                 }
                 "events" -> {
                     val arr = json.optJSONArray("items") ?: return null
@@ -181,6 +184,20 @@ sealed class PhoneMessage {
                 else -> null
             }
         }
+
+        /** Up to three days; one that isn't valid is left out. */
+        private fun forecast(a: JSONArray?): List<Day> = (0 until minOf(a?.length() ?: 0, 3)).mapNotNull { i ->
+            val o = a!!.optJSONObject(i) ?: return@mapNotNull null
+            val date = runCatching { LocalDate.parse(o.optString("d")) }.getOrNull() ?: return@mapNotNull null
+            val hi = o.optDouble("hi"); val lo = o.optDouble("lo")
+            if (listOf(hi, lo).any { !it.isFinite() || it !in -90.0..60.0 }) return@mapNotNull null
+            Day(date, hi, lo, o.optInt("code", 0).coerceIn(0, 99), o.optInt("rain", -1).takeIf { it in 0..100 } ?: -1)
+        }
+
+        /** The part of a weather message that [forecast] reads, for keeping it on disk. */
+        fun forecastJson(days: List<Day>) = JSONArray(days.map {
+            JSONObject().put("d", it.date.toString()).put("hi", it.highC).put("lo", it.lowC).put("code", it.code).put("rain", it.rain)
+        })
 
         fun isBatchId(id: String): Boolean =
             try { UUID.fromString(id).toString().equals(id, ignoreCase = true) } catch (_: Exception) { false }

@@ -29,6 +29,7 @@ object Updater {
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     private const val DOWNLOAD_PREFIX = "https://github.com/$REPO/releases/download/"
     private const val MAX_APK = 100L * 1024 * 1024
+    private const val MAX_TEXT = 1024 * 1024
     const val ACTION_RESULT = "nz.galaxybridge.watch.UPDATE_RESULT"
     private val APK_NAME = Regex("^WearOSBridge-(\\d+(?:\\.\\d+){0,3})\\.apk$")
 
@@ -130,8 +131,20 @@ object Updater {
         val conn = open(url)
         try {
             if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
-            return conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            return conn.inputStream.use { readText(it, MAX_TEXT) }
         } finally { conn.disconnect() }
+    }
+
+    /** Reads at most [max] bytes: a release description or checksum list is never bigger. */
+    internal fun readText(input: java.io.InputStream, max: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return out.toString("UTF-8")
+            if (out.size() + n > max) error("Reply too large")
+            out.write(buf, 0, n)
+        }
     }
 
     private fun download(url: String, to: File, expectedBytes: Long) {

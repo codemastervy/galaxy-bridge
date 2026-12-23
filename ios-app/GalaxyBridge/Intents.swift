@@ -50,6 +50,9 @@ struct WatchFocusFilter: SetFocusFilterIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        // Only undo what this filter did: leave a Do Not Disturb the user set on the watch alone.
+        let wasOn = UserDefaults.standard.bool(forKey: "focusWatchDnd")
+        guard watchDnd || wasOn else { return .result() }
         UserDefaults.standard.set(watchDnd, forKey: "focusWatchDnd")
         await WatchLink.shared.sendWhenConnected(.set(key: .doNotDisturb, value: watchDnd ? 1 : 0))
         return .result()
@@ -88,7 +91,7 @@ extension WatchIntentBridge {
         restTimer = { seconds in
             let body = seconds.flatMap(RestTimerProtocol.start) ?? RestTimerProtocol.cancel
             guard let m = GBFeature.message("restTimer", body) else { return false }
-            return await WatchLink.shared.sendWhenConnected(m)
+            return await WatchLink.shared.sendWhenConnected(m, keep: false) // hours later it would be no use
         }
     }
 }

@@ -1,18 +1,60 @@
 import AVKit
 import SwiftUI
 
+/// The app's long-lived parts, wired together once at launch. iOS starts the app in the background
+/// for the watch (Bluetooth), Siri or Control Centre without showing a window, so none of this can
+/// wait for a view: health data would stay unanswered and an SOS alert unseen.
+@MainActor
+final class AppModel {
+    static let shared = AppModel()
+
+    let link = WatchLink.shared
+    let health = HealthSync()
+    let camera = Camera()
+    let phone = PhoneServices()
+    let hub = FeatureHub()
+    let extras = MediaProductivityHub()
+
+    private init() {
+        hub.send = { [link] message in link.send(message) }
+        hub.isConnected = { [link] in link.status == .connected }
+        hub.awaitRoom = { [link] in await link.awaitRoom() }
+        hub.health = health
+        hub.camera = camera
+        link.onFeature = { [hub] type, body in hub.handle(type, body) }
+        camera.onFrame = { [hub] jpeg in hub.sendFrame(jpeg) }
+        camera.onStateChange = { [hub, camera] in camera.updateStreaming(); hub.sendCameraState() }
+        link.onSamples = { [health] id, items in await health.save(batchId: id, items) }
+        link.onShutter = { [camera] in camera.capture() }
+        link.onFindPhone = { [phone] on in phone.findPhone(on) }
+        link.onConnected = { [phone, hub] in phone.refresh(); hub.onConnected() }
+        phone.send = { [link] message in link.send(message) }
+        extras.install(link: link, health: health)
+        CallsSafetyStore.shared.stopFindingPhone = { [phone] in phone.findPhone(false) }
+        // Also sets the notification delegate, in time for the tap that started the app.
+        CallsSafetyStore.shared.attach(hub)
+    }
+}
+
 @main
 struct GalaxyBridgeApp: App {
-    @StateObject private var link = WatchLink.shared
-    @StateObject private var health = HealthSync()
-    @StateObject private var camera = Camera()
-    @StateObject private var phone = PhoneServices()
-    @StateObject private var hub = FeatureHub()
-    @StateObject private var extras = MediaProductivityHub()
+    @StateObject private var link: WatchLink
+    @StateObject private var health: HealthSync
+    @StateObject private var camera: Camera
+    @StateObject private var phone: PhoneServices
+    @StateObject private var hub: FeatureHub
+    @StateObject private var extras: MediaProductivityHub
 
     init() {
         // Siri, Shortcuts and Control Centre may start the app in the background; hook them up first.
         WatchIntentBridge.install()
+        let m = AppModel.shared
+        _link = StateObject(wrappedValue: m.link)
+        _health = StateObject(wrappedValue: m.health)
+        _camera = StateObject(wrappedValue: m.camera)
+        _phone = StateObject(wrappedValue: m.phone)
+        _hub = StateObject(wrappedValue: m.hub)
+        _extras = StateObject(wrappedValue: m.extras)
     }
 
     var body: some Scene {
@@ -24,21 +66,6 @@ struct GalaxyBridgeApp: App {
                 .environmentObject(phone)
                 .environmentObject(hub)
                 .environmentObject(extras)
-                .task {
-                    hub.send = { [link] message in link.send(message) }
-                    hub.isConnected = { [link] in link.status == .connected }
-                    hub.health = health
-                    hub.camera = camera
-                    link.onFeature = { [hub] type, body in hub.handle(type, body) }
-                    camera.onFrame = { [hub] jpeg in hub.sendFrame(jpeg) }
-                    camera.onStateChange = { [hub, camera] in camera.updateStreaming(); hub.sendCameraState() }
-                    link.onSamples = { [health] id, items in await health.save(batchId: id, items) }
-                    link.onShutter = { [camera] in camera.capture() }
-                    link.onFindPhone = { [phone] on in phone.findPhone(on) }
-                    link.onConnected = { [phone, hub] in phone.refresh(); hub.onConnected() }
-                    phone.send = { [link] message in link.send(message) }
-                    extras.install(link: link, health: health)
-                }
         }
     }
 }

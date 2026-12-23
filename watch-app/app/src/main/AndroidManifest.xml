@@ -84,7 +84,8 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -442,6 +443,11 @@
 
         <!-- Gym rest timer: screen, tile and the alarm that buzzes when the rest is over. -->
         <activity
+            android:name=".IntervalActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault" />
+        <activity
             android:name=".RestTimerActivity"
             android:exported="false"
             android:launchMode="singleTop"
@@ -472,6 +478,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

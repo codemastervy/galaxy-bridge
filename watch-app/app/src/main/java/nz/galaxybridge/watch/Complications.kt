@@ -17,6 +17,7 @@ import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 import java.text.DateFormat
 import java.util.Date
 
@@ -33,7 +34,7 @@ object PhoneInfo {
             is PhoneMessage.PhoneBattery -> e.putInt("pct", m.percent).putBoolean("charging", m.charging)
             is PhoneMessage.Weather -> e.putString("weather", JSONObject()
                 .put("place", m.place).put("temp", m.tempC).put("hi", m.highC).put("lo", m.lowC)
-                .put("code", m.code).put("at", m.at).toString())
+                .put("code", m.code).put("at", m.at).put("days", PhoneMessage.forecastJson(m.days)).toString())
             is PhoneMessage.Events -> e.putString("events", JSONArray(m.items.map {
                 JSONObject().put("title", it.title).put("start", it.start).put("end", it.end).put("allDay", it.allDay)
             }).toString())
@@ -47,6 +48,25 @@ object PhoneInfo {
         }
         ComplicationDataSourceUpdateRequester.create(c, ComponentName(c, cls)).requestUpdateAll()
     }
+
+    /** Used when the iPhone is forgotten. */
+    fun clear(c: Context) {
+        prefs(c).edit().clear().apply()
+        LinkService.phoneBattery.value = null
+        LinkService.weather.value = null
+        LinkService.events.value = emptyList()
+        for (cls in listOf(PhoneBatteryComplication::class.java, WeatherComplication::class.java, NextEventComplication::class.java)) {
+            ComplicationDataSourceUpdateRequester.create(c, ComponentName(c, cls)).requestUpdateAll()
+        }
+        Tiles.refresh(c)
+    }
+
+    /** A forecast older than this says nothing about the weather now. */
+    private const val WEATHER_MAX_AGE_MS = 12 * 3_600_000L
+
+    /** The last weather from the iPhone, unless it's too old to show. */
+    fun weather(now: Long = System.currentTimeMillis()): PhoneMessage.Weather? =
+        LinkService.weather.value?.takeIf { it.at <= 0 || now - it.at < WEATHER_MAX_AGE_MS }
 
     fun load(c: Context) {
         val p = prefs(c)
@@ -102,15 +122,16 @@ class WeatherComplication : SuspendingComplicationDataSourceService() {
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
         PhoneInfo.load(this)
-        val w = LinkService.weather.value
-        val t = w?.let { "${it.tempC.toInt()}°" } ?: "--"
-        val desc = text(w?.let { "${it.place} ${it.tempC.toInt()} degrees" } ?: "Weather unavailable")
+        val w = PhoneInfo.weather()
+        // Rounded, not cut off: 18.9 is 19, and -0.6 is -1.
+        val t = w?.let { "${it.tempC.roundToInt()}°" } ?: "--"
+        val desc = text(w?.let { "${it.place} ${it.tempC.roundToInt()} degrees" } ?: "Weather unavailable")
         return when (request.complicationType) {
             ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(text(t), desc)
-                .setTitle(w?.let { text("${it.highC.toInt()}/${it.lowC.toInt()}") })
+                .setTitle(w?.let { text("${it.highC.roundToInt()}/${it.lowC.roundToInt()}") })
                 .setTapAction(openApp()).build()
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(
-                text(w?.let { "$t ${it.place}  H${it.highC.toInt()}° L${it.lowC.toInt()}°" } ?: "Weather unavailable"), desc)
+                text(w?.let { "$t ${it.place}  H${it.highC.roundToInt()}° L${it.lowC.roundToInt()}°" } ?: "Weather unavailable"), desc)
                 .setTapAction(openApp()).build()
             else -> null
         }

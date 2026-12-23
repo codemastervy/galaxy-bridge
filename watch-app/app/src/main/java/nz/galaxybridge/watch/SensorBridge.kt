@@ -243,7 +243,7 @@ object SensorBridge {
             val ok = runCatching {
                 ctx.bindService(Intent(ACTION).setPackage(SERVICE_PKG), this, Context.BIND_AUTO_CREATE)
             }.getOrDefault(false)
-            if (!ok) { Log.w(TAG, "bindService failed"); onDone(false) }
+            if (!ok) { Log.w(TAG, "bindService failed"); finish(false) } // a refused bind still has to be undone
             else main.postDelayed({ finish(true) }, durationMs + 2_000) // safety net
         }
 
@@ -266,10 +266,9 @@ object SensorBridge {
         private fun finish(ok: Boolean) {
             if (finished) return
             finished = true
-            runCatching {
-                for ((type, _) in registered) unsetEventListener(type)
-                ctx.unbindService(this)
-            }
+            // One at a time: if Samsung's service died, the first call fails and the rest must still run.
+            for ((type, _) in registered) runCatching { unsetEventListener(type) }
+            runCatching { ctx.unbindService(this) }
             onDone(ok)
         }
 

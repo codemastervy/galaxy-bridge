@@ -80,6 +80,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 private val Accent = Color(0xFF5C6BFF)
 private val Accent2 = Color(0xFF2ED1DB)
@@ -252,7 +253,7 @@ class MainActivity : ComponentActivity() {
             w?.let { weather ->
                 Text(weatherSymbol(weather.code), fontSize = 22.sp)
                 Spacer(Modifier.size(6.dp))
-                Text("${weather.tempC.toInt()}°", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("${weather.tempC.roundToInt()}°", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Spacer(Modifier.size(10.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -262,7 +263,7 @@ class MainActivity : ComponentActivity() {
                     Text(next.title.ifEmpty { "Event" }, style = MaterialTheme.typography.caption2, color = Color.White,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else w?.let { weather ->
-                    Text("H ${weather.highC.toInt()}° · L ${weather.lowC.toInt()}°", style = MaterialTheme.typography.caption3,
+                    Text("H ${weather.highC.roundToInt()}° · L ${weather.lowC.roundToInt()}°", style = MaterialTheme.typography.caption3,
                         color = Color.White.copy(alpha = 0.85f))
                     Text(weather.place.ifEmpty { "Weather" }, style = MaterialTheme.typography.caption2, color = Color.White,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -347,11 +348,11 @@ class MainActivity : ComponentActivity() {
             Text(weatherSymbol(weather.code), fontSize = 26.sp)
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("${weather.tempC.toInt()}°", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("${weather.tempC.roundToInt()}°", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(weather.place.ifEmpty { "Weather" }, style = MaterialTheme.typography.caption3,
                     color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text("H ${weather.highC.toInt()}°\nL ${weather.lowC.toInt()}°", style = MaterialTheme.typography.caption3,
+            Text("H ${weather.highC.roundToInt()}°\nL ${weather.lowC.roundToInt()}°", style = MaterialTheme.typography.caption3,
                 color = Color.White, textAlign = TextAlign.End)
         }
     }
@@ -496,6 +497,12 @@ class MainActivity : ComponentActivity() {
                     secondaryLabel = { Text("Gym sets: 1 to 3 min", maxLines = 1) },
                     colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
                 )
+                Chip(
+                    onClick = { IntervalActivity.open(this@MainActivity) },
+                    label = { Text("Intervals", fontWeight = FontWeight.SemiBold) },
+                    secondaryLabel = { Text("Work and rest rounds", maxLines = 1) },
+                    colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
+                )
                 Text("Saved to Apple Health with your route", style = MaterialTheme.typography.caption3, color = Dim,
                     textAlign = TextAlign.Center)
             }
@@ -566,6 +573,7 @@ class MainActivity : ComponentActivity() {
         item { Toggle("Incoming calls", WatchSettings.CALLS) }
         item { Toggle("Clear on iPhone too", WatchSettings.CLEAR_ON_IPHONE) }
         item { Toggle("Music controls", WatchSettings.MUSIC) }
+        item { Toggle("iPhone left behind", WatchSettings.LEFT_BEHIND) }
         item { PhoneModeChip() }
         item { UnitsChip() }
         item { SectionLabel("Let iPhone change") }

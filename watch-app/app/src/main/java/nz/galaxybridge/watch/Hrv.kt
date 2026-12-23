@@ -53,10 +53,14 @@ object Hrv {
      */
     fun compute(ibisMs: List<Int>, startMs: Long = 0, endMs: Long = 0): Result? {
         val nn = ArrayList<Double>(ibisMs.size)
+        // Start from beats near the middle of the recording: if the first one were an artefact, every
+        // good beat after it would look like a jump and be thrown away.
+        val typical = ibisMs.sorted().let { if (it.isEmpty()) return null else it[it.size / 2].toDouble() }
         for (v in ibisMs) {
             val x = v.toDouble()
             val prev = nn.lastOrNull()
-            if (prev == null || kotlin.math.abs(x - prev) <= 0.2 * prev) nn += x
+            if (prev == null) { if (kotlin.math.abs(x - typical) <= 0.3 * typical) nn += x }
+            else if (kotlin.math.abs(x - prev) <= 0.2 * prev) nn += x
         }
         if (nn.size < MIN_BEATS) return null
         val mean = nn.average()

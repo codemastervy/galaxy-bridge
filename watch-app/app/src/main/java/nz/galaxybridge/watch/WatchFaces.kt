@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.service.wallpaper.WallpaperService
 import android.util.Base64
 import org.json.JSONArray
@@ -210,7 +211,7 @@ object WatchFaces {
         val pm = c.packageManager
         return pm.getInstalledApplications(PackageManager.GET_META_DATA).filter { app ->
             app.metaData?.containsKey(WFF) == true ||
-                runCatching { pm.getProperty(WFF, app.packageName); true }.getOrDefault(false)
+                Build.VERSION.SDK_INT >= 31 && runCatching { pm.getProperty(WFF, app.packageName); true }.getOrDefault(false)
         }
     }
 

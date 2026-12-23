@@ -273,8 +273,11 @@ final class HealthDepthStore: ObservableObject {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let s = HealthSample(kind: kind, start: now, end: now, value: value)
         guard GBMessage.isPlausible(s) else { return }
-        guard let health else { ingest(batchId: UUID().uuidString, [s]); return }
-        _ = await health.save(batchId: UUID().uuidString, [s])
+        let batch = UUID().uuidString
+        guard let health else { ingest(batchId: batch, [s]); return }
+        // The first save may only have asked for access to Apple Health; the second one stores it.
+        // Same batch ID, so the app's own totals count it once.
+        if await !health.save(batchId: batch, [s]) { _ = await health.save(batchId: batch, [s]) }
     }
 
     /// Menstrual flow (and any symptoms) for [day], written straight to Apple Health.
@@ -363,6 +366,11 @@ final class HealthDepthHK: @unchecked Sendable {
 
     static let flowType = HKCategoryType(.menstrualFlow)
 
+    /// One flow entry a day, whichever device it was logged on.
+    static func flowSyncId(_ day: Date) -> String {
+        "gb-flow-day-\(Int(Calendar.current.startOfDay(for: day).timeIntervalSince1970))"
+    }
+
     /// Extra types to request write access for (the SampleKind types are requested by HealthSync).
     static var shareTypes: Set<HKSampleType> { Set(Symptom.allCases.map(\.type)) }
 
@@ -408,6 +416,8 @@ final class HealthDepthHK: @unchecked Sendable {
         let start = Calendar.current.startOfDay(for: day)
         let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
         let stamp = Int(start.timeIntervalSince1970)
+        // Apple Health only replaces an entry with a higher version, so a correction needs a new one.
+        let version = Int(Date().timeIntervalSince1970)
         var types: Set<HKSampleType> = Self.shareTypes
         types.insert(Self.flowType)
         try? await store.requestAuthorization(toShare: types, read: [])
@@ -415,13 +425,13 @@ final class HealthDepthHK: @unchecked Sendable {
         if let flow, store.authorizationStatus(for: Self.flowType) == .sharingAuthorized {
             samples.append(HKCategorySample(type: Self.flowType, value: Int(flow.rawValue), start: start, end: end, metadata: [
                 HKMetadataKeyMenstrualCycleStart: cycleStart,
-                HKMetadataKeySyncIdentifier: "gb-flow-day-\(stamp)", HKMetadataKeySyncVersion: 1,
+                HKMetadataKeySyncIdentifier: Self.flowSyncId(day), HKMetadataKeySyncVersion: version,
             ]))
         }
         for (s, severity) in symptoms where (0...4).contains(severity) {
             guard store.authorizationStatus(for: s.type) == .sharingAuthorized else { continue }
             samples.append(HKCategorySample(type: s.type, value: severity, start: start, end: end, metadata: [
-                HKMetadataKeySyncIdentifier: "gb-\(s.rawValue)-\(stamp)", HKMetadataKeySyncVersion: 1,
+                HKMetadataKeySyncIdentifier: "gb-\(s.rawValue)-\(stamp)", HKMetadataKeySyncVersion: version,
             ]))
         }
         guard !samples.isEmpty else { return "Allow cycle tracking in Apple Health to save this" }

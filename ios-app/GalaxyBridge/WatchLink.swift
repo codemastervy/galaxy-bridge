@@ -63,6 +63,9 @@ final class WatchLink: NSObject, ObservableObject {
     private var toWatch: CBCharacteristic?
     private var assembler = GBLinkAssembler()
     private var pendingWrites: [Data] = []
+    /// Where the next write is in `pendingWrites`; taking the first of a long array each time is slow.
+    private var nextWrite = 0
+    private var queuedWrites: Int { pendingWrites.count - nextWrite }
 
     /// The app's one link. Siri, Shortcuts, the Focus filter and Control Centre use it too, and may
     /// start the app in the background to do so.
@@ -72,9 +75,9 @@ final class WatchLink: NSObject, ObservableObject {
     private var pendingOnConnect: [GBMessage] = []
 
     /// Sends now if connected; otherwise waits up to `timeout` for the link, and if it still isn't
-    /// up, keeps the message to send on the next connection. Returns whether it was sent now.
+    /// up, keeps the message (if `keep`) to send on the next connection. Returns whether it was sent now.
     @discardableResult
-    func sendWhenConnected(_ message: GBMessage, timeout: TimeInterval = 8) async -> Bool {
+    func sendWhenConnected(_ message: GBMessage, timeout: TimeInterval = 8, keep: Bool = true) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while status != .connected, Date() < deadline {
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -83,6 +86,16 @@ final class WatchLink: NSObject, ObservableObject {
             send(message)
             return true
         }
+        guard keep else { return false }
+        // The latest one wins: "stop ringing" takes back a "ring" that hasn't been delivered.
+        pendingOnConnect.removeAll { old in
+            switch (old, message) {
+            case (.find, .find): return true
+            case let (.set(a, _), .set(b, _)): return a == b
+            default: return false
+            }
+        }
+        if case .find(on: false) = message { return false }
         pendingOnConnect.append(message)
         if pendingOnConnect.count > 10 { pendingOnConnect.removeFirst(pendingOnConnect.count - 10) }
         return false
@@ -103,6 +116,15 @@ final class WatchLink: NSObject, ObservableObject {
         } catch {
             log.error("encode failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// For long transfers: waits until most of what is queued has gone, so a big file isn't all held
+    /// in memory and other messages get a turn. False if the watch went away.
+    func awaitRoom(maxChunks: Int = 400) async -> Bool {
+        while status == .connected, queuedWrites > maxChunks {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return status == .connected
     }
 
     func findWatch(_ on: Bool) {
@@ -144,6 +166,12 @@ final class WatchLink: NSObject, ObservableObject {
         isPairing = false
         nearby = []
         central.stopScan()
+        // Give up a half-finished pairing too. It would go on in the background, and while it was
+        // remembered no watch was listed the next time.
+        if let id = pairingCandidate {
+            pairingCandidate = nil
+            if let p = peripheral, p.identifier == id { central.cancelPeripheralConnection(p) }
+        }
         if !hasKnownWatch { status = .notPaired } else { startSearching() }
     }
 
@@ -165,8 +193,13 @@ final class WatchLink: NSObject, ObservableObject {
     /// can accept a write and resume from peripheralIsReady(toSendWriteWithoutResponse:). The link
     /// layer still delivers in order and retransmits, so GBLink reassembly stays correct.
     private func pumpWrites(_ p: CBPeripheral, _ c: CBCharacteristic) {
-        while !pendingWrites.isEmpty, p.canSendWriteWithoutResponse {
-            p.writeValue(pendingWrites.removeFirst(), for: c, type: .withoutResponse)
+        while queuedWrites > 0, p.canSendWriteWithoutResponse {
+            p.writeValue(pendingWrites[nextWrite], for: c, type: .withoutResponse)
+            nextWrite += 1
+        }
+        if queuedWrites == 0 || nextWrite >= 1_000 {
+            pendingWrites.removeFirst(nextWrite)
+            nextWrite = 0
         }
     }
 
@@ -252,6 +285,7 @@ final class WatchLink: NSObject, ObservableObject {
         subscribeRetries = 0
         assembler = GBLinkAssembler()
         pendingWrites.removeAll()
+        nextWrite = 0
     }
 
     private func handle(_ data: Data) {
@@ -368,7 +402,8 @@ extension WatchLink: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,
                                     error: Error?) {
         MainActor.assumeIsolated {
-            reset()
+            // The old watch letting go must not disturb the one being paired now.
+            if self.peripheral == nil || self.peripheral == peripheral { reset() }
             if pairingCandidate == peripheral.identifier {
                 pairingCandidate = nil
                 lastError = "Pairing didn't finish. Make sure the watch is in pairing mode and the codes match."

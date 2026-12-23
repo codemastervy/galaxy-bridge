@@ -1,5 +1,6 @@
 package nz.galaxybridge.watch.face
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Canvas
@@ -51,6 +52,7 @@ import java.util.Locale
  * gallery, has three complication slots (edited from the watch's own face editor) and a
  * low-power always-on mode.
  */
+@SuppressLint("RestrictedApi") // the watch-face library has no public way to offer complication layouts
 class BridgeFaceService : WatchFaceService() {
     companion object {
         const val LEFT = 100
@@ -161,6 +163,7 @@ class FaceRenderer(
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
     /** Moves, shows or hides the complications to suit the design. */
+    @SuppressLint("RestrictedApi")
     private fun applySlots(d: FaceDesign) {
         val spec = d.spec
         val arrangement = spec?.optString("slotpos")?.takeIf { it in BridgeFaceService.ARRANGEMENTS } ?: "std"

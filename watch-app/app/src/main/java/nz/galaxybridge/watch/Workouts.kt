@@ -111,10 +111,17 @@ object Workouts {
     }
 
     suspend fun stop(c: Context) {
-        val current = live.value ?: return
-        val activeMin = (activeMs() / 60_000L).toInt()
+        if (live.value == null) return
         runCatching { HealthServices.getClient(c).exerciseClient.endExerciseAsync().await() }
             .onFailure { Log.w(TAG, "end", it) }
+        finish(c)
+    }
+
+    /** Saves the workout and sends it to the iPhone. Runs once, whether the user or the watch ended it. */
+    @Synchronized
+    private fun finish(c: Context) {
+        val current = live.value ?: return
+        val activeMin = (activeMs() / 60_000L).toInt()
         live.value = null
         val end = System.currentTimeMillis()
         if (pauseStart > 0) { pauses += longArrayOf(pauseStart, end); pauseStart = 0L }
@@ -133,7 +140,10 @@ object Workouts {
             .put("route", JSONArray(sample(route, 900).map { p ->
                 JSONArray().put(p[0].toLong()).put(round(p[1], 6)).put(round(p[2], 6)).put(round(p[3], 1))
             }))
-        File(dir(c), "$id.json").writeText(json.toString())
+        // Whole or not at all: a half-written file could never be sent.
+        val tmp = File(dir(c), "$id.tmp")
+        tmp.writeText(json.toString())
+        tmp.renameTo(File(dir(c), "$id.json"))
         flush(c)
     }
 
@@ -173,6 +183,9 @@ object Workouts {
                     if (v.altitude.isFinite()) v.altitude else 0.0)
             }
             live.value = cur
+            // Ended by the watch: another app started a workout, or the user forgot it for hours. Without
+            // this the screen kept counting and the run was only saved if Stop was pressed later.
+            if (state.isEnded) LinkService.current()?.let { finish(it) }
         }
         override fun onLapSummaryReceived(lapSummary: ExerciseLapSummary) {}
         override fun onRegistered() {}

@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
 import android.os.Handler
@@ -106,6 +107,12 @@ class AppleClient(
     }
 
     private fun reset() {
+        // Timers of the old connection would otherwise end the first request of the next one early.
+        main.removeCallbacks(opTimeout)
+        main.removeCallbacks(fetchTimeout)
+        main.removeCallbacks(resubscribeAncs)
+        pendingDetails = null
+        discoveryRetries = 0
         linkUp = false
         ops.clear()
         opBusy = false
@@ -348,7 +355,7 @@ class AppleClient(
         val d = c.getDescriptor(CCCD) ?: return@enqueue false
         val v = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         if (Build.VERSION.SDK_INT >= 33) {
-            g.writeDescriptor(d, v) == BluetoothGatt.GATT_SUCCESS
+            g.writeDescriptor(d, v) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             d.value = v
@@ -361,7 +368,7 @@ class AppleClient(
         val g = gatt ?: return false
         val type = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         return if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(c, value, type) == BluetoothGatt.GATT_SUCCESS
+            g.writeCharacteristic(c, value, type) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             c.value = value
