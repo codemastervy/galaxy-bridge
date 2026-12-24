@@ -57,7 +57,8 @@ class LinkPriority(
     private val recent = ArrayDeque<Pair<Long, Int>>()
     private var lastBusy = 0L
 
-    /** Records traffic. Returns the new state when it changes, else null. */
+    /** Records traffic. Returns the new state when it changes, else null. Called from several threads. */
+    @Synchronized
     fun note(now: Long, bytes: Int): Boolean? {
         recent.addLast(now to bytes)
         while (recent.isNotEmpty() && now - recent.first().first > windowMs) recent.removeFirst()
@@ -67,6 +68,7 @@ class LinkPriority(
     }
 
     /** Call periodically (or on the quiet timer) to drop back to balanced. */
+    @Synchronized
     fun update(now: Long): Boolean? {
         val want = lastBusy > 0 && now - lastBusy < quietMs
         if (want == high) return null

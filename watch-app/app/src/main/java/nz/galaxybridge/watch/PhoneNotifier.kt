@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -103,7 +104,8 @@ class PhoneNotifier(private val context: Context) {
         val screen = PendingIntent.getActivity(context, e.uid,
             Intent(context, AlertActivity::class.java).putExtra(AlertActivity.EXTRA_MODE, AlertActivity.MODE_CALL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val caller = Person.Builder().setName(call.caller).setImportant(true).build()
+        val decline = broadcast(e.uid, positive = false)
+        val accept = broadcast(e.uid, positive = true)
         val n = Notification.Builder(context, CH_CALLS)
             .setSmallIcon(R.drawable.ic_stat_iphone)
             .setContentTitle(call.caller)
@@ -112,8 +114,15 @@ class PhoneNotifier(private val context: Context) {
             .setOngoing(true)
             .setFullScreenIntent(screen, true)
             .setContentIntent(screen)
-            .setStyle(Notification.CallStyle.forIncomingCall(caller,
-                broadcast(e.uid, positive = false), broadcast(e.uid, positive = true)))
+            .apply {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val caller = Person.Builder().setName(call.caller).setImportant(true).build()
+                    setStyle(Notification.CallStyle.forIncomingCall(caller, decline, accept))
+                } else {
+                    addAction(Notification.Action.Builder(null, call.declineLabel.take(20), decline).build())
+                    addAction(Notification.Action.Builder(null, call.acceptLabel.take(20), accept).build())
+                }
+            }
             .build()
         nm.notify(ID_BASE + (e.uid and 0x3FFFFFFF), n)
     }

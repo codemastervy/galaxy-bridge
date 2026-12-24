@@ -221,6 +221,8 @@ public enum WatchSetting: String, CaseIterable {
     case phoneMode = "phone"
     /// 0 kilometres, 1 miles. See `DistanceUnit`.
     case units = "units"
+    /// The watch buzzes when the iPhone goes out of reach (left behind).
+    case leftBehind = "leftBehind"
 
     public var range: ClosedRange<Int> {
         switch self {
@@ -249,7 +251,28 @@ public struct CalendarItem: Codable, Equatable {
     }
 }
 
+/// One day of the forecast shown on the watch's weather tile.
+public struct ForecastDay: Equatable {
+    /// yyyy-MM-dd where the forecast is for.
+    public var date: String
+    public var highC: Double
+    public var lowC: Double
+    public var code: Int
+    /// Chance of rain in percent, or nil when unknown.
+    public var rain: Int?
+
+    public init(date: String, highC: Double, lowC: Double, code: Int, rain: Int?) {
+        self.date = date
+        self.highC = highC
+        self.lowC = lowC
+        self.code = code
+        self.rain = rain
+    }
+}
+
 public struct WeatherReport: Equatable {
+    /// Today first. Older watch apps ignore it.
+    public var days: [ForecastDay] = []
     public var place: String
     public var tempC: Double
     public var highC: Double
@@ -258,7 +281,8 @@ public struct WeatherReport: Equatable {
     public var code: Int
     public var at: Int64
 
-    public init(place: String, tempC: Double, highC: Double, lowC: Double, code: Int, at: Int64) {
+    public init(place: String, tempC: Double, highC: Double, lowC: Double, code: Int, at: Int64, days: [ForecastDay] = []) {
+        self.days = days
         self.place = place
         self.tempC = tempC
         self.highC = highC
@@ -294,18 +318,12 @@ public enum GBMessage: Equatable {
         var v: Int?
         var app: String?
         var id: String?
-        var items: [HealthSample]?
+        var items: [Lenient]?
         var pct: Int?
         var on: Bool?
         var key: String?
         var value: Int?
         var charging: Bool?
-        var place: String?
-        var temp: Double?
-        var hi: Double?
-        var lo: Double?
-        var code: Int?
-        var at: Int64?
         var events: [CalendarItem]?
         // status
         var model: String?
@@ -322,6 +340,20 @@ public enum GBMessage: Equatable {
         init(t: String) { self.t = t }
     }
 
+    /// One sample, or nil if this version of the app doesn't know its kind. A newer watch app may
+    /// send new kinds; refusing the whole batch would make the watch send it again for ever.
+    private struct Lenient: Codable {
+        var sample: HealthSample?
+        init(_ s: HealthSample) { sample = s }
+        private enum Keys: String, CodingKey { case k }
+        init(from decoder: Decoder) throws {
+            let kind = try decoder.container(keyedBy: Keys.self).decode(String.self, forKey: .k)
+            sample = SampleKind(rawValue: kind) == nil ? nil : try HealthSample(from: decoder)
+        }
+        func encode(to encoder: Encoder) throws { try sample?.encode(to: encoder) }
+    }
+
+    public static let maxForecastDays = 3
     public static let maxSamplesPerBatch = 500
     public static let maxEvents = 20
     static let maxClockSkew: TimeInterval = 5 * 60
@@ -337,7 +369,7 @@ public enum GBMessage: Equatable {
             e.time = Int64(Date().timeIntervalSince1970 * 1000)
             e.tz = TimeZone.current.identifier
         case let .find(on): e = Envelope(t: "find"); e.on = on
-        case let .samples(id, items): e = Envelope(t: "samples"); e.id = id; e.items = items
+        case let .samples(id, items): e = Envelope(t: "samples"); e.id = id; e.items = items.map(Lenient.init)
         case .shutter: e = Envelope(t: "shutter")
         case let .battery(pct): e = Envelope(t: "battery"); e.pct = pct
         case let .status(s):
@@ -349,8 +381,14 @@ public enum GBMessage: Equatable {
         case .getStatus: e = Envelope(t: "status")
         case let .phoneBattery(pct, charging): e = Envelope(t: "phone"); e.pct = pct; e.charging = charging
         case let .weather(w):
-            e = Envelope(t: "weather")
-            e.place = w.place; e.temp = w.tempC; e.hi = w.highC; e.lo = w.lowC; e.code = w.code; e.at = w.at
+            return try JSONSerialization.data(withJSONObject: [
+                "t": "weather", "place": w.place, "temp": w.tempC, "hi": w.highC, "lo": w.lowC, "code": w.code, "at": w.at,
+                "days": w.days.prefix(Self.maxForecastDays).map { d -> [String: Any] in
+                    var o: [String: Any] = ["d": d.date, "hi": d.highC, "lo": d.lowC, "code": d.code]
+                    if let r = d.rain { o["rain"] = r }
+                    return o
+                },
+            ] as [String: Any])
         case let .events(items):
             // The watch reads the list from "items" objects; reuse that key.
             return try JSONSerialization.data(withJSONObject: [
@@ -388,7 +426,7 @@ public enum GBMessage: Equatable {
             guard let id = e.id, isBatchId(id) else { throw Invalid.missingField("id") }
             guard let items = e.items else { throw Invalid.missingField("items") }
             guard items.count <= maxSamplesPerBatch else { throw Invalid.outOfRange("items") }
-            return .samples(batchId: id, items: corrected(items, watchNow: e.now, now: now).filter { isPlausible($0, now: now) })
+            return .samples(batchId: id, items: corrected(items.compactMap(\.sample), watchNow: e.now, now: now).filter { isPlausible($0, now: now) })
         case "ack":
             guard let id = e.id, isBatchId(id) else { throw Invalid.missingField("id") }
             return .ack(batchId: id)
@@ -424,12 +462,16 @@ public enum GBMessage: Equatable {
     /// phone's clock. Batches are sent right after they're read, so transit time is negligible.
     static func corrected(_ items: [HealthSample], watchNow: Int64?, now: Date) -> [HealthSample] {
         guard let watchNow else { return items }
-        let skew = Int64(now.timeIntervalSince1970 * 1000) - watchNow
-        guard abs(skew) > maxUncorrectedSkew else { return items }
-        return items.map {
+        // Checked arithmetic: these numbers come from outside, and an overflow would end the app.
+        let (skew, bad) = Int64(now.timeIntervalSince1970 * 1000).subtractingReportingOverflow(watchNow)
+        guard !bad, skew.magnitude > UInt64(maxUncorrectedSkew) else { return items }
+        return items.compactMap {
             var s = $0
-            s.start += skew
-            s.end += skew
+            let (start, a) = s.start.addingReportingOverflow(skew)
+            let (end, b) = s.end.addingReportingOverflow(skew)
+            guard !a, !b else { return nil }
+            s.start = start
+            s.end = end
             return s
         }
     }

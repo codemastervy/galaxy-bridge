@@ -70,7 +70,7 @@ public struct WorkoutRecord: Codable, Equatable, Identifiable, Sendable {
         func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
         guard let id = w["id"] as? String, UUID(uuidString: id) != nil,
               let start = (w["start"] as? NSNumber)?.int64Value, let end = (w["end"] as? NSNumber)?.int64Value,
-              end > start, end - start < 24 * 3600 * 1000 else { return nil }
+              start > 0, end > start, end - start < 24 * 3600 * 1000, end < Int64.max / 2 else { return nil }
         let kind = (w["kind"] as? String).flatMap { Self.kinds.contains($0) ? $0 : nil } ?? "other"
         let window = (start - 60_000)...(end + 60_000)
         let hr = (w["hr"] as? [[NSNumber]] ?? []).prefix(1_000).compactMap { p -> HRPoint? in

@@ -48,6 +48,7 @@ struct WatchSettingsView: View {
                 Toggle(isOn: $link.alertOnDisconnect) {
                     Label { Text("Alert when disconnected") } icon: { icon("antenna.radiowaves.left.and.right.slash", .orange) }
                 }
+                toggle("Buzz the watch if I leave my iPhone behind", .leftBehind, symbol: "iphone.slash", color: .red)
                 if let rssi = link.rssi {
                     LabeledContent("Signal", value: "\(rssi) dBm · \(rssi > -65 ? "Strong" : rssi > -80 ? "Good" : "Weak")")
                 }

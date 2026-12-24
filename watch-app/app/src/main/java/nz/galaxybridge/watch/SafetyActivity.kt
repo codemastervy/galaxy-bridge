@@ -93,7 +93,8 @@ class SafetyActivity : ComponentActivity() {
     private fun Countdown(a: SafetyMonitor.Alert) {
         var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
         LaunchedEffect(a.endsAt) { while (true) { now = SystemClock.elapsedRealtime(); delay(200) } }
-        val total = CallsSafety.config.value.countdown.coerceAtLeast(CallsSafety.MIN_COUNTDOWN) * 1000f
+        val config by CallsSafety.config.collectAsState()
+        val total = config.countdown.coerceAtLeast(CallsSafety.MIN_COUNTDOWN) * 1000f
         val left = (a.endsAt - now).coerceAtLeast(0)
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp).size(84.dp)) {
             Canvas(Modifier.fillMaxSize()) {

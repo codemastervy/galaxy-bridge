@@ -55,13 +55,15 @@ object WatchSettings {
     const val PHONE_MODE = "phone"
     /** 0 kilometres, 1 miles. Distances are always stored in metres; this is display only. */
     const val UNITS = "units"
+    /** Buzz when the iPhone goes out of reach. Off until the user asks for it. */
+    const val LEFT_BEHIND = "leftBehind"
 
     private val APP_KEYS = mapOf(
         NOTIFICATIONS to 1, CALLS to 1, CLEAR_ON_IPHONE to 1, MUSIC to 1,
         SYNC_HEART to 1, SYNC_STEPS to 1, SYNC_ENERGY to 1, SYNC_DISTANCE to 1, SYNC_FLOORS to 1,
         // Samsung-only sensors and sleep default off; turned on from the iPhone once dev mode is set.
         SYNC_SPO2 to 0, SYNC_SKIN_TEMP to 0, SYNC_SLEEP to 0,
-        PHONE_MODE to 0, UNITS to 0,
+        PHONE_MODE to 0, UNITS to 0, LEFT_BEHIND to 0,
     )
     private val RANGES = APP_KEYS.mapValues { 0..1 } + mapOf(
         BRIGHTNESS to 1..255,

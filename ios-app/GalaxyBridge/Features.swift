@@ -74,7 +74,11 @@ final class FeatureHub: ObservableObject {
     /// An APK is being streamed to the watch for a push-install.
     @Published private(set) var installing = false
     @Published var shareReminders = UserDefaults.standard.object(forKey: "shareReminders") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(shareReminders, forKey: "shareReminders"); Task { await sendReminders() } }
+        didSet {
+            UserDefaults.standard.set(shareReminders, forKey: "shareReminders")
+            // Turned off: take them off the watch as well.
+            if shareReminders { Task { await sendReminders() } } else { post("reminders", ["items": [[String: Any]]()]) }
+        }
     }
     @Published private(set) var remindersAllowed = EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
 
@@ -108,6 +112,12 @@ final class FeatureHub: ObservableObject {
 
     /// Called on every (re)connection.
     func onConnected() {
+        // Whatever was going on when the link dropped won't be answered any more.
+        downloading = nil
+        recordingBuffer = Data()
+        contactsBusy = false; photoBusy = false; loadingApps = false
+        measuringSensors = false; measuringEcg = false; measuringBia = false
+        installing = false
         Task { await sendReminders() }
         post("getNotifApps")
         post("getFace")
@@ -213,7 +223,10 @@ final class FeatureHub: ObservableObject {
             guard let b64 = b["uv"] as? String, let data = Data(base64Encoded: b64),
                   data.count <= 64_000, !data.isEmpty else { break }
             let hz = (b["hz"] as? NSNumber)?.intValue ?? 250
-            let uv: [Int16] = data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+            // Decoded data isn't always aligned for Int16, and may have an odd byte at the end.
+            let uv: [Int16] = data.withUnsafeBytes { raw in
+                stride(from: 0, to: raw.count - 1, by: 2).map { Int16(littleEndian: raw.loadUnaligned(fromByteOffset: $0, as: Int16.self)) }
+            }
             ecg = EcgStrip(hz: max(1, hz), microvolts: uv, at: Date())
         case "bia":
             measuringBia = false
@@ -229,6 +242,7 @@ final class FeatureHub: ObservableObject {
             let detail = String((b["detail"] as? String ?? "").prefix(120))
             if what == "contacts" { contactsBusy = false }
             if what == "photo" { photoBusy = false }
+            if what == "recording", !ok { downloading = nil; recordingBuffer = Data() }
             if what == "sensors" { measuringSensors = false }
             if what == "ecg" { measuringEcg = false }
             if what == "bia" { measuringBia = false }
@@ -278,23 +292,29 @@ final class FeatureHub: ObservableObject {
 
     // MARK: Install / body profile / calls
 
+    /// Waits for the link to catch up during a long transfer; false when the watch went away.
+    var awaitRoom: () async -> Bool = { true }
+
     /// Streams an APK chosen on the phone to the watch for a one-tap-confirm install.
-    func installApk(_ url: URL) {
+    func installApk(_ url: URL) async {
         guard isConnected() else { toast = "Connect your watch first"; return }
+        guard !installing else { toast = "Wait for the current app to finish"; return }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { toast = "Couldn't read that file"; return }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { toast = "Couldn't read that file"; return }
         guard data.count <= 200 * 1024 * 1024 else { toast = "That APK is too large"; return }
         installing = true
         let id = UUID().uuidString
         let name = url.deletingPathExtension().lastPathComponent
         let part = 32 * 1024
         let parts = max(1, (data.count + part - 1) / part)
+        toast = "Sending \(data.count / 1024) KB to your watch…"
         for i in 0..<parts {
+            guard await awaitRoom() else { installing = false; toast = "The watch disconnected. Try again"; return }
+            guard installing else { return } // the watch refused it
             let chunk = data.subdata(in: i * part..<min(data.count, (i + 1) * part))
             post("install", ["id": id, "part": i, "parts": parts, "name": String(name.prefix(60)), "data": chunk.base64EncodedString()])
         }
-        toast = "Sending \(data.count / 1024) KB to your watch…"
     }
 
     /// Sends the BIA body profile (height cm, weight kg, gender 1=male/0=female, age) to the watch.
@@ -1049,7 +1069,7 @@ struct AppsView: View {
             Button("Uninstall", role: .destructive) { if let a = confirm { hub.uninstall(a.id) } }
         } message: { Text("You'll confirm on the watch.") }
         .fileImporter(isPresented: $showInstall, allowedContentTypes: [Self.apkType, .data], allowsMultipleSelection: false) { result in
-            if case let .success(urls) = result, let url = urls.first { hub.installApk(url) }
+            if case let .success(urls) = result, let url = urls.first { Task { await hub.installApk(url) } }
         }
         .toast($hub.toast)
     }

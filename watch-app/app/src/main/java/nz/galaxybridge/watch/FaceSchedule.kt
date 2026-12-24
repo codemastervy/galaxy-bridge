@@ -157,7 +157,7 @@ object FaceSchedule {
     /** Applies the slot in effect now if its start passed since the last switch. */
     fun catchUp(c: Context) {
         val p = load(c)
-        if (!p.on || Workouts.live.value != null) return
+        if (!p.on || Workouts.live.value != null || prefs(c).getBoolean("inWorkout", false)) return
         val (start, slot) = current(p.slots, System.currentTimeMillis()) ?: return
         val applied = prefs(c).getLong("appliedAt", 0)
         if (start <= applied) return

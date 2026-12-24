@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
@@ -14,6 +15,7 @@ import android.bluetooth.BluetoothGattServerCallback
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
@@ -23,13 +25,15 @@ import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.BatteryManager
+import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.os.ParcelUuid
 import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.VibrationEffect
-import android.os.VibratorManager
+
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +101,12 @@ class LinkService : Service() {
             hasPhone.value = false
             instance?.apply { apple.close(); notifier.clearAll(); disconnectAll() }
             removeIPhoneBonds(context)
+            // What came from that iPhone goes with it, so the next person to use the watch doesn't see it.
+            PhoneInfo.clear(context)
+            CallLog.clear(context)
+            AppIcons.clear(context)
+            val app = context.applicationContext
+            Thread { CalendarMirror.remove(app); ContactsSync.remove(app) }.start()
         }
 
         /**
@@ -180,6 +190,13 @@ class LinkService : Service() {
     private var mtu = 23
     private val assembler = GBLink.Assembler()
 
+    /**
+     * Guards [outbox], [notifyInFlight] and [inFlightBatches]. Messages are queued from the Bluetooth
+     * threads, the main thread and workers; without it, the chunks of two messages could mix.
+     */
+    private val sendLock = Object()
+    /** When the current link came up, or 0. */
+    @Volatile private var connectedAt = 0L
     private val outbox = ArrayDeque<ByteArray>()
     private var notifyInFlight = false
     private val inFlightBatches = HashSet<String>()
@@ -225,6 +242,7 @@ class LinkService : Service() {
         @Suppress("DEPRECATION")
         registerReceiver(faceReceiver, IntentFilter(Intent.ACTION_WALLPAPER_CHANGED).apply { addAction(Intent.ACTION_SCREEN_ON) })
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        registerReceiver(bluetoothReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         // Re-register passive health monitoring on every service start. MainActivity also does
         // this, but only when the user opens the watch app; an uninstall+reinstall wipes the
         // Health Services registration, so without this passive HR/steps/etc. would silently stop
@@ -247,12 +265,15 @@ class LinkService : Service() {
         runCatching { unregisterReceiver(bondReceiver) }
         runCatching { unregisterReceiver(faceReceiver) }
         runCatching { unregisterReceiver(batteryReceiver) }
+        runCatching { unregisterReceiver(bluetoothReceiver) }
         ring(false)
+        dropPhone()
+        handler.removeCallbacksAndMessages(null)
         apple.close()
         media.release()
         hid.stop()
         steps.stop()
-        manager.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback)
+        runCatching { manager.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) }
         server?.close()
         instance = null
         status.value = Status.STOPPED
@@ -273,6 +294,45 @@ class LinkService : Service() {
             .setOngoing(true)
             .build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+    }
+
+    /**
+     * Turning Bluetooth off (or airplane mode) ends the GATT server and the advertising, and Android
+     * doesn't bring them back. Start again when it's on, or the iPhone could never reconnect.
+     */
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    dropPhone()
+                    apple.close()
+                    runCatching { server?.close() }
+                    server = null
+                    LinkService.status.value = Status.WAITING
+                }
+                BluetoothAdapter.STATE_ON -> {
+                    Log.i(TAG, "Bluetooth is back on")
+                    runCatching { server?.close() }
+                    openServer()
+                    advertise()
+                    hid.start()
+                    trustedDevice()?.let { apple.connect(it) }
+                }
+            }
+        }
+    }
+
+    /** Forgets the connection and everything still queued for it. */
+    private fun dropPhone() {
+        phone = null
+        subscribed = false
+        mtu = 23
+        synchronized(sendLock) {
+            outbox.clear()
+            notifyInFlight = false
+            inFlightBatches.clear()
+            sendLock.notifyAll()
+        }
     }
 
     private fun openServer() {
@@ -322,7 +382,7 @@ class LinkService : Service() {
 
     private fun advertise() {
         val advertiser = manager.adapter?.bluetoothLeAdvertiser ?: return
-        advertiser.stopAdvertising(advertiseCallback)
+        runCatching { advertiser.stopAdvertising(advertiseCallback) } // throws while Bluetooth is switching off
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(
                 if (pairingOpen()) AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
@@ -336,7 +396,8 @@ class LinkService : Service() {
         val scanResponse = AdvertiseData.Builder()
             .addServiceData(ParcelUuid(GBLink.SERVICE), GBLink.advert(pairingOpen(), shortName()))
             .build()
-        advertiser.startAdvertising(settings, data, scanResponse, advertiseCallback)
+        runCatching { advertiser.startAdvertising(settings, data, scanResponse, advertiseCallback) }
+            .onFailure { Log.w(TAG, "advertising failed", it) }
     }
 
     /** "Galaxy Watch4 Classic (A1B2)" → "A1B2", so the iPhone can tell watches apart. */
@@ -430,12 +491,10 @@ class LinkService : Service() {
     private val callback = object : BluetoothGattServerCallback() {
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_DISCONNECTED && device == phone) {
-                phone = null
-                subscribed = false
-                outbox.clear()
-                notifyInFlight = false
-                inFlightBatches.clear()
-                mtu = 23
+                dropPhone()
+                val up = if (connectedAt > 0) SystemClock.elapsedRealtime() - connectedAt else 0
+                connectedAt = 0
+                handler.postDelayed({ if (!connected() && hasPhone.value) LeftBehind.check(this@LinkService, up) }, LeftBehind.WAIT_MS)
                 findingPhone.value = false
                 LinkService.status.value = Status.WAITING
                 // Re-advertise at once so the iPhone's pending reconnect can re-attach immediately
@@ -463,6 +522,8 @@ class LinkService : Service() {
             subscribed = value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
             if (subscribed) {
                 LinkService.status.value = Status.CONNECTED
+                connectedAt = SystemClock.elapsedRealtime()
+                LeftBehind.clear(this@LinkService)
                 send(WatchMessages.hello(BuildConfig.VERSION_NAME))
                 battery.value = batteryPercent()
                 send(WatchMessages.battery(batteryPercent()))
@@ -473,7 +534,9 @@ class LinkService : Service() {
                 sendStatus()
                 Workouts.flush(this@LinkService)
                 HealthDepth.onConnected(this@LinkService)
-                if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                // AppleClient belongs to the main thread; this callback runs on a Bluetooth one.
+                if (device.bondState == BluetoothDevice.BOND_BONDED) handler.post {
+                    if (phone != device) return@post
                     hid.connectToPhone()
                     apple.connect(device)
                     CallAudio.connect(this@LinkService, device)
@@ -501,7 +564,7 @@ class LinkService : Service() {
             when (val m = PhoneMessage.decode(message)) {
                 is PhoneMessage.Ack -> {
                     queue.ack(m.batchId)
-                    inFlightBatches.remove(m.batchId)
+                    synchronized(sendLock) { inFlightBatches.remove(m.batchId) }
                     pending.value = queue.size()
                     flushQueue()
                 }
@@ -530,7 +593,7 @@ class LinkService : Service() {
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
-            notifyInFlight = false
+            synchronized(sendLock) { notifyInFlight = false; sendLock.notifyAll() }
             pump()
         }
     }
@@ -539,8 +602,25 @@ class LinkService : Service() {
         if (phone == null || !subscribed) return
         apple.noteTraffic(message.size)
         // ATT caps an attribute value at 512 bytes even when the MTU is 517.
-        outbox.addAll(GBLink.chunks(message, minOf(mtu - 3, 512)))
+        val chunks = GBLink.chunks(message, minOf(mtu - 3, 512))
+        synchronized(sendLock) { outbox.addAll(chunks) }
         pump()
+    }
+
+    /**
+     * For long transfers, on a worker thread: waits until most of what is queued has gone, so a big
+     * file isn't all held in memory and other messages get a turn. False if the iPhone went away.
+     */
+    fun awaitRoom(maxChunks: Int = 200, timeoutMs: Long = 60_000): Boolean {
+        val until = SystemClock.elapsedRealtime() + timeoutMs
+        synchronized(sendLock) {
+            while (outbox.size > maxChunks) {
+                val left = until - SystemClock.elapsedRealtime()
+                if (left <= 0 || !connected()) return false
+                sendLock.wait(minOf(left, 1_000))
+            }
+        }
+        return connected()
     }
 
     fun sendStatus() {
@@ -553,7 +633,7 @@ class LinkService : Service() {
     /** "Find my watch": rings and vibrates until stopped here or on the iPhone. */
     fun ring(on: Boolean) {
         findingWatch.value = on
-        val vibrator = getSystemService(VibratorManager::class.java).defaultVibrator
+        val vibrator = vibrator()
         ringtone?.stop()
         ringtone = null
         vibrator.cancel()
@@ -588,29 +668,50 @@ class LinkService : Service() {
 
     private fun pump() {
         val device = phone ?: return
-        if (notifyInFlight) return
-        val next = outbox.removeFirstOrNull() ?: return
-        notifyInFlight = true
-        val result = runCatching { server?.notifyCharacteristicChanged(device, toPhone, false, next) }
-            .onFailure { Log.w(TAG, "notify failed", it) }.getOrNull()
-        if (result != BluetoothGatt.GATT_SUCCESS) {
-            // Stack busy: retry shortly instead of stalling until the next reconnect.
-            notifyInFlight = false
-            outbox.addFirst(next)
-            handler.postDelayed({ pump() }, 50)
+        synchronized(sendLock) {
+            if (notifyInFlight) return
+            val next = outbox.removeFirstOrNull() ?: return
+            notifyInFlight = true
+            if (!notify(device, next)) {
+                // Stack busy: retry shortly instead of stalling until the next reconnect.
+                notifyInFlight = false
+                outbox.addFirst(next)
+                handler.removeCallbacks(pumpAgain)
+                handler.postDelayed(pumpAgain, 50)
+            }
         }
+    }
+
+    private val pumpAgain = Runnable { pump() }
+
+    private fun notify(device: BluetoothDevice, value: ByteArray): Boolean {
+        val s = server ?: return false
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                s.notifyCharacteristicChanged(device, toPhone, false, value) == BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                toPhone.value = value
+                @Suppress("DEPRECATION")
+                s.notifyCharacteristicChanged(device, toPhone, false)
+            }
+        }.onFailure { Log.w(TAG, "notify failed", it) }.getOrDefault(false)
     }
 
     /** Sends up to [WINDOW] full batches at a time; the rest follow as acks arrive. */
     fun flushQueue() {
         if (phone == null || !subscribed) { pending.value = queue.size(); return }
-        if (inFlightBatches.size >= WINDOW) return
-        queue.compact(exclude = inFlightBatches)
-        for ((id, items) in queue.pending(limit = WINDOW - inFlightBatches.size, exclude = inFlightBatches)) {
-            inFlightBatches += id
+        // Chosen and marked in one step, or two threads could send the same batch.
+        val next = synchronized(sendLock) {
+            if (inFlightBatches.size >= WINDOW) return
+            queue.compact(exclude = inFlightBatches)
+            queue.pending(limit = WINDOW - inFlightBatches.size, exclude = inFlightBatches)
+                .onEach { inFlightBatches += it.first }
+        }
+        for ((id, items) in next) {
             send(WatchMessages.samples(id, items))
             // If the phone never acks (e.g. it dropped the message), make the batch eligible again.
-            handler.postDelayed({ if (inFlightBatches.remove(id)) flushQueue() }, 30_000)
+            handler.postDelayed({ if (synchronized(sendLock) { inFlightBatches.remove(id) }) flushQueue() }, 30_000)
         }
         pending.value = queue.size()
     }

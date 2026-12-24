@@ -321,6 +321,8 @@ struct HealthTrendsView: View {
                 }
                 .pickerStyle(.segmented)
 
+                goalCard
+
                 trend("Steps", "figure.walk", .green, days, \.steps, goal: Double(depth.config.goalSteps)) { $0.formatted(.number.precision(.fractionLength(0))) }
                 trend("Resting heart rate", "heart.fill", .red, days, \.restingHR) { "\(Int($0.rounded())) bpm" }
                 trend("Sleep", "bed.double.fill", .indigo, days, { $0.sleepMinutes.map { $0 / 60 } }) {
@@ -333,6 +335,38 @@ struct HealthTrendsView: View {
         }
         .auroraScreen()
         .navigationTitle("Trends")
+    }
+
+    /// Days in a row with the step goal met, over the 30 days the app keeps.
+    private var goalCard: some View {
+        let month = archive.archive.last(HealthArchive.keepDays)
+        let goal = Double(depth.config.goalSteps)
+        let p = HealthArchive.goalProgress(month, goal: goal)
+        let week = HealthArchive.goalProgress(Array(month.suffix(7)), goal: goal)
+        let change = HealthArchive.change(Array(month.suffix(14)), \.steps)
+        return VStack(alignment: .leading, spacing: 10) {
+            Label("Step goal", systemImage: "target").font(.headline).foregroundStyle(.green)
+            HStack {
+                figure("\(p.current)", p.current == 1 ? "day in a row" : "days in a row")
+                figure("\(p.best)", "best run")
+                figure("\(week.met) of 7", "this week")
+            }
+            if let change, change != 0 {
+                Text("\(abs(change))% \(change > 0 ? "more" : "fewer") steps than the week before")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func figure(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.title2.weight(.bold).monospacedDigit())
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func trend(_ title: String, _ symbol: String, _ color: Color, _ days: [HealthDay], _ value: @escaping (HealthDay) -> Double?,

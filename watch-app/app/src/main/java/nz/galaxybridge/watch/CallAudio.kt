@@ -18,7 +18,7 @@ object CallAudio {
      * True while the hands-free link to the iPhone is up. The watch's own Samsung Phone app then
      * rings for incoming calls and logs them, so our own call alert and history stay out of the way.
      */
-    @SuppressLint("MissingPermission")
+    @SuppressLint("MissingPermission", "WrongConstant") // HEADSET_CLIENT is a hidden profile
     fun hfpConnected(context: Context): Boolean = runCatching {
         context.getSystemService(BluetoothManager::class.java).adapter
             .getProfileConnectionState(HEADSET_CLIENT) == BluetoothProfile.STATE_CONNECTED

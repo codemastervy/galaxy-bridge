@@ -87,6 +87,40 @@ public struct HealthArchive: Codable, Equatable, Sendable {
         }
     }
 
+    /// How the step goal has gone: days in a row up to now, the longest run, and days met.
+    public struct GoalProgress: Equatable, Sendable {
+        public var current = 0
+        public var best = 0
+        public var met = 0
+    }
+
+    /// `days` oldest first. Today counts once the goal is reached, but doesn't end a run before that.
+    public static func goalProgress(_ days: [HealthDay], goal: Double) -> GoalProgress {
+        var p = GoalProgress()
+        guard goal > 0 else { return p }
+        for (i, d) in days.enumerated() {
+            if (d.steps ?? 0) >= goal {
+                p.met += 1
+                p.current += 1
+                p.best = max(p.best, p.current)
+            } else if i < days.count - 1 {
+                p.current = 0
+            }
+        }
+        return p
+    }
+
+    /// Change in a metric's average from the first half of `days` to the second, in percent.
+    /// Nil unless both halves have at least three days with data.
+    public static func change(_ days: [HealthDay], _ value: (HealthDay) -> Double?) -> Int? {
+        let half = days.count / 2
+        let before = days.prefix(half).compactMap(value), after = days.suffix(half).compactMap(value)
+        guard before.count >= 3, after.count >= 3 else { return nil }
+        let a = before.reduce(0, +) / Double(before.count), b = after.reduce(0, +) / Double(after.count)
+        guard a > 0 else { return nil }
+        return Int(((b - a) / a * 100).rounded())
+    }
+
     /// Average of a metric over the days that have it, or nil.
     public static func average(_ days: [HealthDay], _ value: (HealthDay) -> Double?) -> Double? {
         let v = days.compactMap(value)

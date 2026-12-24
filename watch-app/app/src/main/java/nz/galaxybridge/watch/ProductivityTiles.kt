@@ -206,6 +206,9 @@ object Translate {
         return ok
     }
 
+    /** The iPhone never answered (its app was closed, or the link dropped). */
+    fun giveUp() { pending.value = null }
+
     fun result(j: JSONObject) {
         val id = j.optString("id")
         if (id != pending.value) return
@@ -252,8 +255,12 @@ object Checklist {
 
     fun toggle(c: Context, id: String) {
         val item = load(c).firstOrNull { it.id == id } ?: return
+        // Reminders on the iPhone is the real list: a tick it never hears about would come undone later.
+        if (!LinkService.sendFeature("checklistTick", JSONObject().put("id", id).put("done", !item.done))) {
+            android.widget.Toast.makeText(c, "iPhone not connected", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         items.value = items.value.map { if (it.id == id) it.copy(done = !it.done) else it }
-        LinkService.sendFeature("checklistTick", JSONObject().put("id", id).put("done", !item.done))
         WaveDTiles.refresh(c)
     }
 
@@ -409,12 +416,15 @@ class PassesTile : SimpleTile() {
                 .setCorner(M.Corner.Builder().setRadius(dp(8f)).build()).build())
                 .setPadding(M.Padding.Builder().setAll(dp(4f)).build()).build())
                 .addContent(img).build(),
-            Tiles.text(pass.sub, 10f, Tiles.DIM)), resVersion = pass.id)
+            Tiles.text(pass.sub, 10f, Tiles.DIM)), resVersion = version(pass))
     }
+
+    /** Changes when a pass is sent again with a new picture, or the tile would keep the old code. */
+    private fun version(p: QrPasses.Pass) = "${p.id}:${p.at}"
 
     override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> {
         val pass = QrPasses.load(this).firstOrNull()
-        val res = ResourceBuilders.Resources.Builder().setVersion(pass?.id ?: "1")
+        val res = ResourceBuilders.Resources.Builder().setVersion(pass?.let { version(it) } ?: "1")
         if (pass != null) runCatching {
             val bytes = QrPasses.imageFile(this, pass.id).readBytes()
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }

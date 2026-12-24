@@ -81,7 +81,8 @@ class HealthListenerService : PassiveListenerService() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        // An update of this app (Settings > Check for update) stops the link too, and Android doesn't restart it.
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             LinkService.start(context)
             RestTimer.restore(context)
         }

@@ -59,6 +59,7 @@ final class Camera: NSObject, ObservableObject {
             }
         }
         ready = configured
+        if configured { followRotation() }
         if !configured { message = "Couldn't open the camera" }
         onStateChange?()
     }
@@ -83,9 +84,21 @@ final class Camera: NSObject, ObservableObject {
         }
     }
 
+    /// Knows which way up the phone is held, so a photo taken in landscape isn't saved sideways.
+    private var rotation: AVCaptureDevice.RotationCoordinator?
+
+    /// Made when the camera opens or flips: it needs a moment to find out before the first photo.
+    private func followRotation() {
+        if let input = session.inputs.first as? AVCaptureDeviceInput, rotation?.device != input.device {
+            rotation = AVCaptureDevice.RotationCoordinator(device: input.device, previewLayer: nil)
+        }
+    }
+
     private func shootNow() {
         guard ready else { return }
         captureCount += 1
+        if let angle = rotation?.videoRotationAngleForHorizonLevelCapture, let c = output.connection(with: .video),
+           c.isVideoRotationAngleSupported(angle) { c.videoRotationAngle = angle }
         output.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
     }
 
@@ -104,7 +117,7 @@ final class Camera: NSObject, ObservableObject {
             for old in session.inputs { session.removeInput(old) }
             if session.canAddInput(input) { session.addInput(input) }
             session.commitConfiguration()
-            Task { @MainActor in self.position = next; self.onStateChange?() }
+            Task { @MainActor in self.position = next; self.followRotation(); self.onStateChange?() }
         }
     }
 

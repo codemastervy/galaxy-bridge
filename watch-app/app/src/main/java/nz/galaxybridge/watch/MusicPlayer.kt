@@ -5,20 +5,25 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.IBinder
 import android.util.Base64
 import android.util.Log
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,7 +44,9 @@ object MusicLibrary {
     private const val ACK_EVERY = 8
     private val EXT = setOf("mp3", "m4a", "aac", "mp4", "ogg", "opus", "flac", "wav")
 
-    data class Track(val id: String, val file: String, val title: String, val artist: String, val bytes: Long, val ms: Long)
+    /** [shared] is the copy in the watch's own Music library, or "" when there is none. */
+    data class Track(val id: String, val file: String, val title: String, val artist: String, val bytes: Long, val ms: Long,
+                     val shared: String = "")
 
     val tracks = MutableStateFlow<List<Track>>(emptyList())
     val incoming = MutableStateFlow<Pair<String, Float>?>(null)
@@ -59,7 +66,7 @@ object MusicLibrary {
             tracks.value = (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 Track(o.optString("id"), o.optString("file"), o.optString("title"), o.optString("artist"),
-                    o.optLong("bytes"), o.optLong("ms")).takeIf { File(dir(c), it.file).exists() }
+                    o.optLong("bytes"), o.optLong("ms"), o.optString("shared")).takeIf { File(dir(c), it.file).exists() }
             }
         }
         return tracks.value
@@ -67,10 +74,13 @@ object MusicLibrary {
 
     private fun save(c: Context, list: List<Track>) {
         tracks.value = list
-        index(c).writeText(JSONArray(list.map {
+        // Written beside the old one first: a half-written list would lose every track.
+        val tmp = File(dir(c), "index.tmp")
+        tmp.writeText(JSONArray(list.map {
             JSONObject().put("id", it.id).put("file", it.file).put("title", it.title).put("artist", it.artist)
-                .put("bytes", it.bytes).put("ms", it.ms)
+                .put("bytes", it.bytes).put("ms", it.ms).put("shared", it.shared)
         }).toString())
+        tmp.renameTo(index(c))
     }
 
     fun fileOf(c: Context, t: Track) = File(dir(c), t.file)
@@ -84,7 +94,8 @@ object MusicLibrary {
             abort(s)
             val total = j.optLong("bytes", -1)
             if (total !in 1..MAX_BYTES) return fail(s, id, "That file is too big for the watch")
-            if (dir(s).usableSpace < total + 100L * 1024 * 1024) return fail(s, id, "Not enough free space on the watch")
+            // Twice: a copy also goes into the watch's own Music library.
+            if (dir(s).usableSpace < total * 2 + 100L * 1024 * 1024) return fail(s, id, "Not enough free space on the watch")
             curId = id; curParts = parts; nextPart = 0; curBytes = 0
             out = FileOutputStream(File(dir(s), ".incoming"))
         }
@@ -121,9 +132,10 @@ object MusicLibrary {
         if (!tmp.renameTo(File(dir(s), file))) { tmp.delete(); reset(); return fail(s, id, "Couldn't save") }
         val title = WaveD.text(j.optString("title"), 80).ifEmpty { WaveD.text(j.optString("name"), 80).substringBeforeLast('.') }
         val track = Track(id, file, title.ifEmpty { "Track" }, WaveD.text(j.optString("artist"), 60), curBytes, ms)
-        save(s, load(s).filterNot { it.id == id } + track)
+        load(s).firstOrNull { it.id == id }?.let { removeShared(s, it) } // sent again: replace the copy
+        val shared = publishToMusicLibrary(s, File(dir(s), file), track, ext)
+        save(s, load(s).filterNot { it.id == id } + track.copy(shared = shared))
         reset()
-        publishToMusicLibrary(s, File(dir(s), file), track, ext)
         Features.result(s, "musicPush", true, "${track.title} is on your watch")
         sendLibrary(s)
     }
@@ -131,9 +143,11 @@ object MusicLibrary {
     /**
      * Also files the track in the watch's shared Music library (Music/iPhone), so the watch's own
      * Samsung Music app lists and plays it like any other song. Best effort: our player keeps its copy.
+     * Returns where it went, or "".
      */
-    private fun publishToMusicLibrary(c: Context, src: File, t: Track, ext: String) {
-        runCatching {
+    private fun publishToMusicLibrary(c: Context, src: File, t: Track, ext: String): String {
+        var created: Uri? = null
+        return runCatching {
             val mime = when (ext) { "mp3" -> "audio/mpeg"; "wav" -> "audio/wav"; "aac" -> "audio/aac"; "flac" -> "audio/flac"; "ogg" -> "audio/ogg"; else -> "audio/mp4" }
             val safe = t.title.filter { it.isLetterOrDigit() || it in "-_ ()" }.take(60).ifEmpty { "Track" }
             val values = android.content.ContentValues().apply {
@@ -147,10 +161,21 @@ object MusicLibrary {
             }
             val cr = c.contentResolver
             val uri = cr.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)!!
+            created = uri
             cr.openOutputStream(uri)!!.use { out -> src.inputStream().use { it.copyTo(out) } }
             values.clear(); values.put(android.provider.MediaStore.Audio.Media.IS_PENDING, 0)
             cr.update(uri, values, null, null)
-        }.onFailure { android.util.Log.w("MusicPlayer", "music library copy failed", it) }
+            uri.toString()
+        }.onFailure {
+            Log.w(TAG, "music library copy failed", it)
+            // Don't leave an invisible half-copied file behind.
+            created?.let { u -> runCatching { c.contentResolver.delete(u, null, null) } }
+        }.getOrDefault("")
+    }
+
+    private fun removeShared(c: Context, t: Track) {
+        if (t.shared.isEmpty()) return
+        runCatching { c.contentResolver.delete(Uri.parse(t.shared), null, null) }.onFailure { Log.w(TAG, "remove shared copy", it) }
     }
 
     private fun fail(s: LinkService, id: String, why: String) {
@@ -181,6 +206,7 @@ object MusicLibrary {
         val t = load(c).firstOrNull { it.id == id } ?: return
         if (MusicPlayer.state.value.trackId == id) MusicPlayer.stop(c)
         fileOf(c, t).delete()
+        removeShared(c, t)
         save(c, load(c).filterNot { it.id == id })
         (c as? LinkService)?.let { sendLibrary(it) }
     }
@@ -238,11 +264,41 @@ class MusicService : Service() {
     private var player: MediaPlayer? = null
     private var current: MusicLibrary.Track? = null
     private lateinit var session: MediaSession
+    private lateinit var audio: AudioManager
+
+    /** Stopped by a call or another app, so it may start again by itself afterwards. */
+    private var pausedByOthers = false
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> { player?.setVolume(1f, 1f); if (pausedByOthers) toggle(true) }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> player?.setVolume(0.3f, 0.3f)
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (isPlaying()) { toggle(false); pausedByOthers = true }
+            AudioManager.AUDIOFOCUS_LOSS -> if (isPlaying()) toggle(false)
+        }
+    }
+
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        .setOnAudioFocusChangeListener(focusListener)
+        .build()
+
+    /** Earbuds switched off or out of range: stop, rather than carry on out loud on the watch's speaker. */
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && isPlaying()) toggle(false)
+        }
+    }
+
+    private fun isPlaying() = runCatching { player?.isPlaying == true }.getOrDefault(false)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        audio = getSystemService(AudioManager::class.java)
+        ContextCompat.registerReceiver(this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Music on watch", NotificationManager.IMPORTANCE_LOW))
         session = MediaSession(this, "WatchMusic").apply {
@@ -281,7 +337,7 @@ class MusicService : Service() {
                 setDataSource(MusicLibrary.fileOf(this@MusicService, t).absolutePath)
                 setOnCompletionListener { skip(1) }
                 prepare()
-                start()
+                if (audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) start()
             }
         }.onFailure { Log.w("MusicService", "play", it) }.getOrNull()
         publish()
@@ -289,7 +345,9 @@ class MusicService : Service() {
 
     private fun toggle(play: Boolean) {
         val p = player ?: return
-        if (play) p.start() else p.pause()
+        pausedByOthers = false
+        if (!play) p.pause()
+        else if (audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) p.start()
         publish()
     }
 
@@ -306,6 +364,7 @@ class MusicService : Service() {
         player?.release()
         player = null
         current = null
+        audio.abandonAudioFocusRequest(focus)
         session.isActive = false
         MusicPlayer.state.value = MusicPlayer.State()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -348,6 +407,8 @@ class MusicService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(noisy) }
+        audio.abandonAudioFocusRequest(focus)
         player?.release()
         player = null
         session.release()

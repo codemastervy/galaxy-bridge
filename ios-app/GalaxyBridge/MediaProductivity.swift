@@ -141,6 +141,7 @@ final class MediaProductivityHub: ObservableObject {
     }
 
     func onConnected() {
+        if pushing != nil { endPush(); toast = "The watch disconnected. Send that file again" }
         post("musicList")
         post("qrPassList")
         sendTools()

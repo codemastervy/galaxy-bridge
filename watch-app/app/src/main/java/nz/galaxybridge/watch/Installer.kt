@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.util.Base64
 import android.util.Log
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -50,15 +51,25 @@ object Installer {
                 "Allow installing apps for Wear OS Bridge on the watch (Install unknown apps)")
             begin(idv, n, Features.clean(j.optString("name")).take(60))
         }
-        if (idv != id || n != parts || part != received) return reset()
-        val bytes = runCatching { Base64.decode(j.optString("data"), Base64.DEFAULT) }.getOrNull() ?: return reset()
+        if (id.isEmpty()) return // the rest of a transfer that already failed
+        if (idv != id || n != parts || part != received) return fail(s, "The transfer was interrupted. Send it again")
+        val bytes = runCatching { Base64.decode(j.optString("data"), Base64.DEFAULT) }.getOrNull()
+            ?: return fail(s, "The transfer was damaged. Send it again")
         total += bytes.size
-        if (total > MAX_APK || out == null) return reset()
-        runCatching { out!!.write(bytes) }.onFailure { Log.w(TAG, "write apk", it); return reset() }
+        if (total > MAX_APK) return fail(s, "That app is too big")
+        val o = out ?: return fail(s, "Couldn't store the app on the watch")
+        runCatching { o.write(bytes) }.onFailure { Log.w(TAG, "write apk", it); return fail(s, "Not enough free space on the watch") }
         received++
         if (received < parts) return
-        val apk = finishStaging() ?: return result(s, "", "failed", "Couldn't stage the APK")
+        val apk = finishStaging() ?: return fail(s, "Couldn't store the app on the watch")
         install(s, apk, label)
+        reset()
+    }
+
+    /** Ends the transfer, frees the space it took and says so on the iPhone. */
+    private fun fail(s: LinkService, why: String) {
+        reset()
+        result(s, "", "failed", why)
     }
 
     private fun begin(idv: String, n: Int, name: String) {
@@ -77,6 +88,8 @@ object Installer {
     private fun reset() {
         runCatching { out?.close() }
         out = null; id = ""; parts = 0; received = 0; total = 0; label = ""
+        staging?.delete()
+        staging = null
     }
 
     /** Only the app's own staging dir; set once from the first LinkService context. */
@@ -86,13 +99,9 @@ object Installer {
         if (receiverRegistered) return
         receiverRegistered = true
         runCatching {
-            val filter = IntentFilter(ACTION_RESULT)
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                ctx.registerReceiver(resultReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                ctx.registerReceiver(resultReceiver, filter)
-            }
+            // Not exported on any Android version: the receiver opens the screen it's given, so another
+            // app must not be able to reach it.
+            ContextCompat.registerReceiver(ctx, resultReceiver, IntentFilter(ACTION_RESULT), ContextCompat.RECEIVER_NOT_EXPORTED)
         }.onFailure { Log.w(TAG, "register result receiver", it) }
     }
 

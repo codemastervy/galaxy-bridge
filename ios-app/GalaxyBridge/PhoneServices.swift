@@ -15,7 +15,11 @@ final class PhoneServices: NSObject, ObservableObject {
         didSet { UserDefaults.standard.set(shareWeather, forKey: "shareWeather"); refresh() }
     }
     @Published var shareCalendar = UserDefaults.standard.object(forKey: "shareCalendar") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(shareCalendar, forKey: "shareCalendar"); refresh() }
+        didSet {
+            UserDefaults.standard.set(shareCalendar, forKey: "shareCalendar")
+            if !shareCalendar { send?(.events([])) } // take the events off the watch as well
+            refresh()
+        }
     }
     @Published private(set) var weather: WeatherReport?
     @Published private(set) var calendarAllowed = false
@@ -65,7 +69,8 @@ final class PhoneServices: NSObject, ObservableObject {
         sendBattery()
         sendCalendar()
         if let weather, shareWeather { send?(.weather(weather)) }
-        if shareWeather, lastWeatherFetch.map({ Date().timeIntervalSince($0) > 1800 }) ?? true {
+        // A little under the timer's half hour, or every second round would be skipped.
+        if shareWeather, lastWeatherFetch.map({ Date().timeIntervalSince($0) > 1500 }) ?? true {
             location.requestLocation()
         }
         if timer == nil {
@@ -116,13 +121,29 @@ final class PhoneServices: NSObject, ObservableObject {
             .init(name: "latitude", value: "\(lat)"),
             .init(name: "longitude", value: "\(lon)"),
             .init(name: "current", value: "temperature_2m,weather_code"),
-            .init(name: "daily", value: "temperature_2m_max,temperature_2m_min"),
-            .init(name: "forecast_days", value: "1"),
+            .init(name: "daily", value: "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max"),
+            .init(name: "forecast_days", value: "\(GBMessage.maxForecastDays)"),
             .init(name: "timezone", value: "auto"),
         ]
         struct Response: Decodable {
             struct Current: Decodable { let temperature_2m: Double; let weather_code: Int }
-            struct Daily: Decodable { let temperature_2m_max: [Double]; let temperature_2m_min: [Double] }
+            struct Daily: Decodable {
+                let time: [String]
+                let temperature_2m_max: [Double?]
+                let temperature_2m_min: [Double?]
+                let weather_code: [Int?]
+                let precipitation_probability_max: [Int?]?
+
+                var days: [ForecastDay] {
+                    zip(time.indices, time).compactMap { i, date in
+                        guard temperature_2m_max.indices.contains(i), temperature_2m_min.indices.contains(i),
+                              let hi = temperature_2m_max[i], let lo = temperature_2m_min[i] else { return nil }
+                        let rain = precipitation_probability_max.flatMap { $0.indices.contains(i) ? $0[i] : nil }
+                        return ForecastDay(date: date, highC: hi, lowC: lo,
+                                           code: weather_code.indices.contains(i) ? weather_code[i] ?? 0 : 0, rain: rain)
+                    }
+                }
+            }
             let current: Current
             let daily: Daily
         }
@@ -132,11 +153,12 @@ final class PhoneServices: NSObject, ObservableObject {
             let r = try JSONDecoder().decode(Response.self, from: data)
             let place = (try? await CLGeocoder().reverseGeocodeLocation(loc).first)
                 .flatMap { $0.locality ?? $0.subAdministrativeArea } ?? ""
+            let days = r.daily.days
             let report = WeatherReport(
                 place: String(place.prefix(32)), tempC: r.current.temperature_2m,
-                highC: r.daily.temperature_2m_max.first ?? r.current.temperature_2m,
-                lowC: r.daily.temperature_2m_min.first ?? r.current.temperature_2m,
-                code: r.current.weather_code, at: Int64(Date().timeIntervalSince1970 * 1000))
+                highC: days.first?.highC ?? r.current.temperature_2m,
+                lowC: days.first?.lowC ?? r.current.temperature_2m,
+                code: r.current.weather_code, at: Int64(Date().timeIntervalSince1970 * 1000), days: days)
             guard [report.tempC, report.highC, report.lowC].allSatisfy({ (-90...60).contains($0) }) else { return }
             weather = report
             lastWeatherFetch = Date()

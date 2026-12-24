@@ -64,6 +64,8 @@ Tested on a Galaxy Watch4 Classic (SM-R890, Wear OS 5 / One UI Watch 6) with an 
 - 30-day health archive and 7/30-day trends (steps, resting heart rate, sleep) kept in the app,
   so they work with Apple Health off
 - Gym rest timer (screen and tile) with a strong buzz that fires on time with the screen off
+- Interval timer on the watch: work, rest and rounds, with a different buzz for each change
+- Step goal progress in Trends: days in a row, best run, this week, and steps compared with last week
 - Kilometres or miles, set once in the iPhone app and used on both devices
 
 **Watch faces**
@@ -78,6 +80,7 @@ Tested on a Galaxy Watch4 Classic (SM-R890, Wear OS 5 / One UI Watch 6) with an 
 
 **Apps, tiles and complications**
 - See watch apps with their size, open them or uninstall them
+- The weather tile shows the next two days and the chance of rain
 - Tiles: calendar, reminders, weather, iPhone battery (with the iPhone/Android switch), now
   playing, rest timer
 - Complications: iPhone battery, weather, next event
@@ -86,6 +89,10 @@ Tested on a Galaxy Watch4 Classic (SM-R890, Wear OS 5 / One UI Watch 6) with an 
 - Music controls with volume (also in the watch's own media controls)
 - Camera remote with a live preview, flip and timer, or as a shutter for the stock Camera app
 - Find my iPhone and find my watch
+- Left-behind alert: the watch buzzes when the iPhone has been out of reach for 45 seconds (off until
+  you turn it on; quiet while charging, asleep or used with an Android phone)
+- **Forget iPhone** also removes that iPhone's contacts, calendar, call list, weather and app icons
+  from the watch
 - Siri and Shortcuts: Find My Watch, Watch Battery, Today's Steps, Start Rest Timer; a Control
   Centre button for Find My Watch (iOS 18)
 - Focus filter: Settings → Focus → Add Filter → Wear OS Bridge turns watch Do Not Disturb on and
@@ -194,7 +201,7 @@ every 7 days.
 ### Tests
 ```sh
 cd WearLink && swift test
-cd watch-app && ./gradlew testDebugUnitTest
+cd watch-app && ./gradlew testDebugUnitTest lintDebug
 ```
 
 ## Security and privacy

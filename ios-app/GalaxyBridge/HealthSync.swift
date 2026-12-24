@@ -125,11 +125,14 @@ final class HealthSync: ObservableObject {
             case .sharingDenied: continue // The user's choice; drop rather than retry forever.
             default: pendingAuth = true; continue // Not asked yet: don't block display; keep the batch.
             }
-            let metadata: [String: Any] = [
+            var metadata: [String: Any] = [
                 HKMetadataKeySyncIdentifier: "gb-\(item.kind.rawValue)-\(item.start)-\(item.end)",
                 HKMetadataKeySyncVersion: 1,
             ].merging(HealthDepthHK.metadata(for: item.kind)) { current, _ in current }
             if item.kind == .menstrualFlow {
+                // One entry a day, shared with the iPhone's cycle screen; the latest one wins.
+                metadata[HKMetadataKeySyncIdentifier] = HealthDepthHK.flowSyncId(item.startDate)
+                metadata[HKMetadataKeySyncVersion] = Int(item.start / 1000)
                 samples.append(HealthDepthHK.flowSample(item, device: device, metadata: metadata))
                 continue
             }
@@ -215,10 +218,9 @@ extension HealthSync {
             default: break // .other/.notSet → leave nil for manual entry
             }
         }
-        if let dob = try? store.dateOfBirthComponents(), let year = dob.year {
-            let nowYear = Calendar.current.component(.year, from: Date())
-            let age = nowYear - year
-            if (1...130).contains(age) { out.age = age }
+        if let dob = try? store.dateOfBirthComponents(), let born = Calendar.current.date(from: dob),
+           let age = Calendar.current.dateComponents([.year], from: born, to: Date()).year, (1...130).contains(age) {
+            out.age = age // full years: this year's birthday may still be to come
         }
         out.heightCm = await latestQuantity(height, unit: HKUnit.meterUnit(with: .centi))
         out.weightKg = await latestQuantity(bodyMass, unit: .gramUnit(with: .kilo))
@@ -247,7 +249,7 @@ extension HealthSync {
     func saveWorkout(_ w: [String: Any]) async -> Bool {
         guard let id = w["id"] as? String, UUID(uuidString: id) != nil,
               let start = (w["start"] as? NSNumber)?.int64Value, let end = (w["end"] as? NSNumber)?.int64Value,
-              end > start, end - start < 24 * 3600 * 1000 else { return true } // malformed: drop it
+              start > 0, end > start, end - start < 24 * 3600 * 1000 else { return true } // malformed: drop it
         // Keep the whole workout (route, heart rate, laps) for the workout library first, so it's
         // there even if Apple Health is off or refuses the save.
         WorkoutStore.shared.add(json: w)

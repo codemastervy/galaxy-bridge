@@ -10,6 +10,10 @@ import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.util.Log
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.TimeZone
 
 /**
@@ -53,6 +57,27 @@ object CalendarMirror {
         return cr.insert(asSync(Calendars.CONTENT_URI), v)?.lastPathSegment?.toLongOrNull()
     }
 
+    /** Used when the iPhone is forgotten: removes the calendar this app made, with its events. */
+    fun remove(c: Context) {
+        if (!allowed(c)) return
+        runCatching {
+            c.contentResolver.delete(asSync(Calendars.CONTENT_URI),
+                "${Calendars.ACCOUNT_NAME}=? AND ${Calendars.ACCOUNT_TYPE}=?", arrayOf(account.name, account.type))
+        }.onFailure { Log.w(TAG, "remove failed", it) }
+    }
+
+    /**
+     * All-day events run from midnight to midnight UTC in CalendarContract, whatever the time zone.
+     * The iPhone sends local times (from midnight to the last second), which in New Zealand would be
+     * the day before in UTC. Returns the UTC start and the (exclusive) UTC end.
+     */
+    internal fun allDayUtc(start: Long, end: Long, zone: ZoneId = ZoneId.systemDefault()): Pair<Long, Long> {
+        val first = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+        val last = Instant.ofEpochMilli(maxOf(start, end - 1)).atZone(zone).toLocalDate()
+        fun utc(d: LocalDate) = d.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        return utc(first) to utc(last.plusDays(1))
+    }
+
     /** Replaces the mirrored calendar's events with [events]. Safe to call often. */
     fun update(c: Context, events: List<PhoneMessage.Event>) {
         if (!allowed(c)) return
@@ -61,14 +86,14 @@ object CalendarMirror {
             val cr = c.contentResolver
             cr.delete(asSync(Events.CONTENT_URI), "${Events.CALENDAR_ID}=?", arrayOf(id.toString()))
             for (e in events) {
+                val (start, end) = if (e.allDay) allDayUtc(e.start, e.end) else e.start to maxOf(e.end, e.start + 60_000)
                 val v = ContentValues().apply {
                     put(Events.CALENDAR_ID, id)
                     put(Events.TITLE, e.title.ifEmpty { "Event" })
                     put(Events.ALL_DAY, if (e.allDay) 1 else 0)
-                    // All-day events are stored in UTC midnight-to-midnight, per CalendarContract.
                     put(Events.EVENT_TIMEZONE, if (e.allDay) "UTC" else TimeZone.getDefault().id)
-                    put(Events.DTSTART, e.start)
-                    put(Events.DTEND, maxOf(e.end, e.start + 60_000))
+                    put(Events.DTSTART, start)
+                    put(Events.DTEND, end)
                     put(Events.ACCESS_LEVEL, Events.ACCESS_DEFAULT)
                 }
                 cr.insert(asSync(Events.CONTENT_URI), v)

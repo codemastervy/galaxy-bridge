@@ -76,6 +76,12 @@ object ContactsSync {
         c.contentResolver.delete(uri, "${RawContacts.SOURCE_ID} LIKE ? AND ${RawContacts.ACCOUNT_TYPE} = ?", arrayOf("$PREFIX%", ACCOUNT))
     }
 
+    /** Used when the iPhone is forgotten: takes back only the contacts this app copied. */
+    fun remove(c: Context) {
+        if (c.checkSelfPermission(android.Manifest.permission.WRITE_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        runCatching { clear(c) }.onFailure { Log.w(TAG, "remove failed", it) }
+    }
+
     private fun count(c: Context): Int = c.contentResolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID),
         "${RawContacts.SOURCE_ID} LIKE ? AND ${RawContacts.DELETED} = 0", arrayOf("$PREFIX%"), null)?.use { it.count } ?: 0
 }

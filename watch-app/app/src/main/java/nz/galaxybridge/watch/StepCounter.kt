@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
 
 /**
  * Steps straight from the hardware step counter (Sensor.TYPE_STEP_COUNTER) — the same sensor the
@@ -13,7 +14,7 @@ import android.hardware.SensorManager
  * steps are sourced here instead (DataType.STEPS is left out of Health.TYPES to avoid double count).
  *
  * The sensor is cumulative since boot, so we persist the last reading and emit the delta as a STEPS
- * sample. A reading lower than the last means the watch rebooted: we rebaseline and emit nothing.
+ * sample. A reading lower than the last means the watch rebooted: all of it was walked since then.
  */
 class StepCounter(private val ctx: Context) : SensorEventListener {
     private val sm = ctx.getSystemService(SensorManager::class.java)
@@ -33,13 +34,15 @@ class StepCounter(private val ctx: Context) : SensorEventListener {
         val cur = event.values.firstOrNull()?.toLong() ?: return
         val now = System.currentTimeMillis()
         val last = prefs.getLong(KEY_CUM, -1L)
-        val lastTime = prefs.getLong(KEY_TIME, now)
-        if (last < 0 || cur < last) {
-            // First reading, or the counter reset on reboot: set a baseline, emit nothing.
+        val readAt = prefs.getLong(KEY_TIME, now)
+        if (last < 0) {
+            // First reading ever: a baseline only, those steps were before this app.
             prefs.edit().putLong(KEY_CUM, cur).putLong(KEY_TIME, now).apply()
             return
         }
-        val delta = cur - last
+        val delta = delta(last, cur)
+        // After a reboot the steps were all taken since then, not since the last reading.
+        val lastTime = if (cur < last) maxOf(readAt, now - SystemClock.elapsedRealtime()).coerceAtMost(now) else readAt
         prefs.edit().putLong(KEY_CUM, cur).putLong(KEY_TIME, now).apply()
         if (delta <= 0) return
         // Goal rings, reminders and the sleep estimate's movement signal (Goals.kt), whatever the sync setting.
@@ -51,9 +54,12 @@ class StepCounter(private val ctx: Context) : SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    private companion object {
-        const val PREFS = "steps"
-        const val KEY_CUM = "lastCum"
-        const val KEY_TIME = "lastTime"
+    companion object {
+        private const val PREFS = "steps"
+        private const val KEY_CUM = "lastCum"
+        private const val KEY_TIME = "lastTime"
+
+        /** New steps between two readings; the counter starts again at 0 when the watch restarts. */
+        fun delta(last: Long, cur: Long): Long = if (cur < last) cur else cur - last
     }
 }

@@ -414,6 +414,9 @@ class ExtrasActivity : ComponentActivity() {
         val result by Translate.result.collectAsState()
         var toB by remember { mutableStateOf(true) }
         var error by remember { mutableStateOf("") }
+        LaunchedEffect(pending) {
+            if (pending != null) { delay(25_000); Translate.giveUp(); error = "No answer from the iPhone. Try again" }
+        }
         fun send(text: String?) {
             if (text.isNullOrBlank()) return
             error = if (Translate.request(text, toB)) "" else "iPhone not connected"

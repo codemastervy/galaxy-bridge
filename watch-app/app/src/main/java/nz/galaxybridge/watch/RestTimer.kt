@@ -9,10 +9,10 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.VibrationEffect
-import android.os.VibratorManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +51,7 @@ object RestTimer {
     const val MIN_SEC = 5
     const val MAX_SEC = 30 * 60
     private const val CHANNEL = "restTimer"
-    private const val NOTIFY_ID = 7301
+    private const val NOTIFY_ID = 7_401 // 7_301 to 7_303 are the safety alerts' (SafetyMonitor.kt)
     const val ACTION_DONE = "nz.galaxybridge.watch.REST_DONE"
     const val ACTION_REPEAT = "nz.galaxybridge.watch.REST_REPEAT"
 
@@ -117,7 +117,8 @@ object RestTimer {
     }
 
     /** Whether exact alarms are allowed; without it the buzz may come up to a minute late. */
-    fun canBeExact(c: Context) = c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    fun canBeExact(c: Context) =
+        Build.VERSION.SDK_INT < 31 || c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     private fun alarmIntent(c: Context) = PendingIntent.getBroadcast(c, 0,
         Intent(ACTION_DONE).setClass(c, RestTimerReceiver::class.java),
@@ -138,7 +139,7 @@ object RestTimer {
         val s = load(c)
         if (!s.running) return
         save(c, s.cancel())
-        c.getSystemService(VibratorManager::class.java).defaultVibrator.vibrate(
+        c.vibrator().vibrate(
             VibrationEffect.createWaveform(longArrayOf(0, 700, 250, 700, 250, 1000), intArrayOf(0, 255, 0, 255, 0, 255), -1))
         val nm = c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Rest timer", NotificationManager.IMPORTANCE_HIGH).apply {

@@ -23,6 +23,7 @@ object MediaTransfer {
 
     private var photoId = ""
     private var photoParts = 0
+    private var photoNext = 0
     private val photo = ByteArrayOutputStream()
 
     /** {"id", "part", "parts", "name", "data"}: parts arrive in order over the ordered link. */
@@ -31,8 +32,9 @@ object MediaTransfer {
         val part = j.optInt("part", -1)
         val parts = j.optInt("parts", -1)
         if (id.isEmpty() || parts !in 1..200 || part !in 0 until parts) return
-        if (part == 0) { photoId = id; photoParts = parts; photo.reset() }
-        if (id != photoId || parts != photoParts) return
+        if (part == 0) { photoId = id; photoParts = parts; photoNext = 0; photo.reset() }
+        if (id != photoId || parts != photoParts || part != photoNext) return // a part went missing
+        photoNext++
         val bytes = runCatching { Base64.decode(j.optString("data"), Base64.DEFAULT) }.getOrNull() ?: return reset()
         if (photo.size() + bytes.size > MAX_PHOTO) return reset()
         photo.write(bytes)
@@ -60,7 +62,7 @@ object MediaTransfer {
         Features.result(s, "photo", ok, if (ok) "Saved to Gallery" else "Couldn't save")
     }
 
-    private fun reset() { photoId = ""; photoParts = 0; photo.reset() }
+    private fun reset() { photoId = ""; photoParts = 0; photoNext = 0; photo.reset() }
 
     fun listRecordings(s: LinkService) {
         val out = JSONArray()
@@ -80,16 +82,38 @@ object MediaTransfer {
         s.send(WatchMessages.feature("recordings", JSONObject().put("items", out)))
     }
 
+    private const val MAX_RECORDING = 40L * 1024 * 1024
+    private val sending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Read and sent a piece at a time on its own thread, waiting for the link in between: a long
+     * recording held in memory whole could crash the watch app and blocked every other message.
+     */
     fun sendRecording(s: LinkService, id: Long) {
         if (id < 0) return
+        if (!sending.compareAndSet(false, true)) return Features.result(s, "recording", false, "Another recording is still being sent")
+        Thread {
+            val error = try { sendParts(s, id) } catch (e: Exception) { Log.w(TAG, "send recording", e); "Couldn't read it" } finally { sending.set(false) }
+            if (error != null) Features.result(s, "recording", false, error)
+        }.start()
+    }
+
+    /** Returns what went wrong, or null. */
+    private fun sendParts(s: LinkService, id: Long): String? {
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-        val bytes = runCatching { s.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-        if (bytes == null || bytes.size > 40 * 1024 * 1024) return Features.result(s, "recording", false, "Couldn't read it")
-        val parts = maxOf(1, (bytes.size + PART - 1) / PART)
-        for (i in 0 until parts) {
-            val chunk = bytes.copyOfRange(i * PART, minOf(bytes.size, (i + 1) * PART))
-            s.send(WatchMessages.feature("recPart", JSONObject().put("id", id).put("part", i).put("parts", parts)
-                .put("data", Base64.encodeToString(chunk, Base64.NO_WRAP))))
-        }
+        val size = s.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: return "Couldn't read it"
+        if (size <= 0) return "Couldn't read it"
+        if (size > MAX_RECORDING) return "That recording is too long to send"
+        val parts = ((size + PART - 1) / PART).toInt()
+        s.contentResolver.openInputStream(uri)?.use { input ->
+            for (i in 0 until parts) {
+                val chunk = ByteArray(minOf(PART.toLong(), size - i.toLong() * PART).toInt())
+                java.io.DataInputStream(input).readFully(chunk)
+                if (!s.awaitRoom()) return "The connection was lost"
+                s.send(WatchMessages.feature("recPart", JSONObject().put("id", id).put("part", i).put("parts", parts)
+                    .put("data", Base64.encodeToString(chunk, Base64.NO_WRAP))))
+            }
+        } ?: return "Couldn't read it"
+        return null
     }
 }
