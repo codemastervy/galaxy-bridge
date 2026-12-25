@@ -127,7 +127,14 @@ public final class ClockworkSession {
         if !incoming.delivered.isEmpty, case .started = state {
             log.record(.packetStream, .passed, "receiving packets (\(incoming.delivered.count) bytes in order)")
         }
-        for frame in frames.append(incoming.delivered) {
+        let complete: [Data]
+        do {
+            complete = try frames.append(incoming.delivered)
+        } catch {
+            stop(.wireFrames, .failed, "announced a frame that is too large")
+            return out
+        }
+        for frame in complete {
             out += handle(frame: frame)
             if isStopped { break }
         }

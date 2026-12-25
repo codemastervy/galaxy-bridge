@@ -27,7 +27,7 @@ public enum UKey2Error: Error, Equatable {
 
 // MARK: - Primitives
 
-private enum UK {
+enum UK {
     static let secureMessageSalt = Data(SHA256.hash(data: Data("SecureMessage".utf8))) // SecureMessage sub-keys (ENC:2/SIG:1)
     static let d2dSalt = Data(SHA256.hash(data: Data("D2D".utf8)))                      // D2DCryptoOps.SALT: client/server keys, sessionUnique
 
@@ -92,7 +92,7 @@ private enum UK {
     static func bigIntBytes(_ coord32: Data) -> Data {
         var b = coord32
         while b.first == 0x00 { b.removeFirst() }          // minimal
-        if let f = b.first, f & 0x80 != 0 { b.insert(0x00, at: 0) } // keep positive
+        if let f = b.first, f & 0x80 != 0 { b.insert(0x00, at: b.startIndex) } // keep positive
         return b
     }
     // Reverse: strip a sign byte, left-pad to 32.
@@ -171,7 +171,7 @@ final class D2DContext {
         let dm = try ProtoMessage(body)
         guard let msg = dm.first(1)?.asData, let seq = dm.first(2)?.asInt else { throw UKey2Error.badMessage }
         decodeSeq &+= 1
-        guard Int32(seq) == decodeSeq else { throw UKey2Error.badSequence }
+        guard seq == Int64(decodeSeq) else { throw UKey2Error.badSequence }
         return msg
     }
 

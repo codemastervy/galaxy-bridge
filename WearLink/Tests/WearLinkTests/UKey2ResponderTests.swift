@@ -141,6 +141,15 @@ final class UKey2ResponderTests: XCTestCase {
         XCTAssertEqual(D2DContext(encodeKey: dec, decodeKey: enc).sessionUnique(), expected)
     }
 
+    /// About one key in 250 has a coordinate like this; trimming it and adding the sign byte used to trap.
+    func testCoordinateWithLeadingZeros() {
+        XCTAssertEqual(UK.bigIntBytes(Data([0, 0x80] + [UInt8](repeating: 1, count: 30))),
+                       Data([0, 0x80] + [UInt8](repeating: 1, count: 30)))
+        XCTAssertEqual(UK.bigIntBytes(Data([0, 0, 0x7F] + [UInt8](repeating: 1, count: 29))),
+                       Data([0x7F] + [UInt8](repeating: 1, count: 29)))
+        XCTAssertEqual(UK.bigIntBytes(Data(repeating: 0xFF, count: 32)), Data([0] + [UInt8](repeating: 0xFF, count: 32)))
+    }
+
     func testTamperedFrameThrows() throws {
         let responder = UKey2Responder()
         let initiator = TestInitiator()
