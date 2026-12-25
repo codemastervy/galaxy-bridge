@@ -25,6 +25,21 @@ final class RobustnessTests: XCTestCase {
         XCTAssertNil(WorkoutRecord(json: ["id": UUID().uuidString, "start": Int64.max - 10, "end": Int64.max]))
     }
 
+    /// Lap and pause times far outside the workout used to overflow when moving time was worked out.
+    func testExtremeLapsAndPausesAreDroppedNotFatal() throws {
+        let end = ms + 600_000
+        let json = #"{"id":"\#(UUID().uuidString)","kind":"run","start":\#(ms),"end":\#(end),"#
+            + #""laps":[[\#(Int64.min),\#(Int64.max),100],[\#(ms),\#(ms + 60_000),200]],"#
+            + #""pauses":[[\#(Int64.min),\#(Int64.min)],[\#(Int64.max),\#(Int64.max)],[\#(ms + 60_000),\#(ms + 120_000)]]}"#
+        let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let w = try XCTUnwrap(WorkoutRecord(json: parsed))
+        XCTAssertEqual(w.laps.count, 1)
+        XCTAssertEqual(w.pauses.count, 1)
+        XCTAssertEqual(w.pausedSeconds, 60)
+        XCTAssertEqual(w.activeSeconds, 540)
+        XCTAssertEqual(w.activeSeconds(at: end), 540)
+    }
+
     func testSamplesStillRoundTrip() throws {
         let sample = HealthSample(kind: .steps, start: ms - 1000, end: ms, value: 12)
         let message = GBMessage.samples(batchId: UUID().uuidString, items: [sample])
