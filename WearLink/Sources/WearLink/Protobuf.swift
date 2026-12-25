@@ -108,7 +108,10 @@ public struct ProtoMessage {
             switch key & 7 {
             case 0: value = .varint(try readVarint())
             case 1: value = .fixed64(try take(8).withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) })
-            case 2: value = .bytes(try take(Int(try readVarint())))
+            case 2:
+                // Int(...) would trap on a length above Int.max and take the whole app down.
+                guard let n = Int(exactly: try readVarint()) else { throw ProtoError.truncated }
+                value = .bytes(try take(n))
             case 5: value = .fixed32(try take(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
             case let t: throw ProtoError.unsupportedWireType(t)
             }

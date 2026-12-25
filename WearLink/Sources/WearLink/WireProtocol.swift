@@ -48,17 +48,25 @@ public enum Wire {
     }
 }
 
+public enum FrameError: Error, Equatable {
+    case tooLarge
+}
+
 /// Splits a byte stream back into length-prefixed frame payloads.
 public struct FrameReader {
+    /// Largest frame accepted: a full root message plus its piece and encryption wrapping.
+    public static let maxFrameBytes = (1 << 20) + 4096
     private var buffer = Data()
 
     public init() {}
 
-    public mutating func append(_ bytes: Data) -> [Data] {
+    /// Throws when the other side announces a frame that is too big to be real, instead of buffering up to 4 GB for it.
+    public mutating func append(_ bytes: Data) throws -> [Data] {
         buffer.append(bytes)
         var frames: [Data] = []
         while buffer.count >= 4 {
             let length = buffer.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            guard length <= Self.maxFrameBytes else { buffer = Data(); throw FrameError.tooLarge }
             guard buffer.count >= 4 + length else { break }
             frames.append(Data(buffer.dropFirst(4).prefix(length)))
             buffer = Data(buffer.dropFirst(4 + length))

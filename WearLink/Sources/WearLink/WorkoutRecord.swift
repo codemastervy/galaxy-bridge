@@ -85,11 +85,13 @@ public struct WorkoutRecord: Codable, Equatable, Identifiable, Sendable {
             return RoutePoint(t: p[0].int64Value, lat: lat, lon: lon, alt: alt.isFinite && abs(alt) < 10_000 ? alt : 0)
         }
         let laps = (w["laps"] as? [[NSNumber]] ?? []).prefix(500).compactMap { p -> Lap? in
-            guard p.count >= 3, p[1].int64Value >= p[0].int64Value, p[2].doubleValue >= 0, p[2].doubleValue.isFinite else { return nil }
+            guard p.count >= 3, window.contains(p[0].int64Value), window.contains(p[1].int64Value),
+                  p[1].int64Value >= p[0].int64Value, p[2].doubleValue >= 0, p[2].doubleValue.isFinite else { return nil }
             return Lap(start: p[0].int64Value, end: p[1].int64Value, metres: p[2].doubleValue)
         }
         let pauses = (w["pauses"] as? [[NSNumber]] ?? []).prefix(200).compactMap { p -> Pause? in
-            guard p.count >= 2, p[1].int64Value >= p[0].int64Value else { return nil }
+            guard p.count >= 2, window.contains(p[0].int64Value), window.contains(p[1].int64Value),
+                  p[1].int64Value >= p[0].int64Value else { return nil }
             return Pause(start: p[0].int64Value, end: p[1].int64Value)
         }
         func clamp(_ v: Double?, _ r: ClosedRange<Double>) -> Double { min(max(v.flatMap { $0.isFinite ? $0 : nil } ?? 0, r.lowerBound), r.upperBound) }

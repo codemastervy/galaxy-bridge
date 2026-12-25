@@ -103,6 +103,19 @@ final class ClockworkSessionTests: XCTestCase {
         XCTAssertEqual(log.events.last?.stage, .wireFrames)
     }
 
+    /// Bytes a stranger can send before anything is approved must end the session, never the app.
+    func testHostileFramesStopTheSession() {
+        let hugeField = Data([0x0A] + [UInt8](repeating: 0xFF, count: 9) + [0x01])
+        for bytes in [Wire.lengthPrefixed(hugeField), Data([0xFF, 0xFF, 0xFF, 0xFF, 0])] {
+            setUp()
+            startStream()
+            for packet in PacketLink(mtu: 185).packets(for: bytes) { _ = session.write(Clockwork.watchToPhone, packet) }
+            XCTAssertTrue(session.isStopped)
+            XCTAssertEqual(log.events.last?.stage, .wireFrames)
+            XCTAssertEqual(log.events.last?.result, .failed)
+        }
+    }
+
     func testRejectsBadResetValue() {
         session.connected()
         _ = session.write(Clockwork.reset, Data("lots".utf8))

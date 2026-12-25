@@ -69,7 +69,7 @@ final class WireTests: XCTestCase {
         let frame = Wire.frame(root: connect.rootMessage)
 
         var reader = FrameReader()
-        let frames = reader.append(frame.prefix(3)) + reader.append(frame.dropFirst(3))
+        let frames = try reader.append(frame.prefix(3)) + reader.append(frame.dropFirst(3))
         XCTAssertEqual(frames.count, 1)
 
         let piece = try MessagePiece(frames[0])
@@ -80,5 +80,24 @@ final class WireTests: XCTestCase {
         let root = try ProtoMessage(piece.root)
         let decoded = try ConnectMessage(XCTUnwrap(root.first(Wire.Root.connect)?.asData))
         XCTAssertEqual(decoded, connect)
+    }
+
+    /// A length above Int.max used to trap, so one short message from a nearby device closed the app.
+    func testHugeProtobufLengthIsRefusedNotFatal() {
+        for length in [UInt64.max, UInt64(Int64.max) + 1, UInt64(Int64.max), 5] {
+            var w = ProtoWriter()
+            w.varint(1 << 3 | 2)
+            w.varint(length)
+            XCTAssertThrowsError(try ProtoMessage(w.data)) { XCTAssertEqual($0 as? ProtoError, .truncated) }
+        }
+    }
+
+    func testOversizedFrameIsRefusedBeforeItIsBuffered() throws {
+        var reader = FrameReader()
+        XCTAssertThrowsError(try reader.append(Data([0xFF, 0xFF, 0xFF, 0xFF, 1, 2, 3]))) { XCTAssertEqual($0 as? FrameError, .tooLarge) }
+        // The largest allowed size is still accepted.
+        let biggest = Data(repeating: 7, count: FrameReader.maxFrameBytes)
+        var fresh = FrameReader()
+        XCTAssertEqual(try fresh.append(Wire.lengthPrefixed(biggest)), [biggest])
     }
 }
